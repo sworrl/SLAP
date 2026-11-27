@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SLAP Video Overlay Playtest Stage</title>
+    <link rel="icon" type="image/webp" href="/img/favicon.webp">
+    <link rel="stylesheet" href="/css/aero-theme.css">
+    <style>
+        body { padding: 14px 18px; }
+        .stage-shell { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+        .dock { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    </style>
+</head>
+<body>
+    <div class="aero-orbs"></div>
+    <div class="stage-shell">
+        <div class="card dock">
+            <div class="row">
+                <a class="btn btn-sm" href="/#playtest">&larr; Control Room</a>
+                <strong id="stageTitle" style="font-size:0.92rem;">Historic Game Playtest</strong>
+            </div>
+            <div class="row" id="chapters"></div>
+            <div class="row">
+                <span id="readout" style="font-size:0.78rem;font-weight:800;color:#7dd3fc;">Ready</span>
+                <a class="btn btn-sm btn-aqua" id="archiveLink" href="https://archive.org" target="_blank">Archive.org</a>
+            </div>
+        </div>
+
+        <div class="playtest-stage">
+            <video id="vid" controls playsinline preload="metadata"></video>
+            <div class="playtest-layers">
+                <iframe src="/scorebug"></iframe>
+                <iframe src="/overlay/goal"></iframe>
+                <iframe src="/overlay/powerplay"></iframe>
+                <iframe src="/overlay/penalty"></iframe>
+                <iframe src="/overlay/replay"></iframe>
+                <iframe src="/overlay/intro"></iframe>
+                <iframe src="/overlay/period"></iframe>
+                <iframe src="/overlay/stars"></iframe>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const packId = params.get("id") || "redwings_1988_g5_p3";
+        const vid = document.getElementById("vid");
+        let pack = null, prevTime = 0, timer = null;
+
+        async function post(url, body) {
+            const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+            return r.json();
+        }
+        async function jump(sec) {
+            prevTime = Math.max(0, sec - 0.25);
+            vid.currentTime = sec;
+            if (pack) await post("/api/playtest/sync", { id: pack.id, video_time: sec, prev_time: prevTime, trigger_events: true });
+            vid.play().catch(() => {});
+        }
+        async function sync(trigger) {
+            if (!pack) return;
+            const cur = vid.currentTime || 0;
+            const d = await post("/api/playtest/sync", { id: pack.id, video_time: cur, prev_time: prevTime, trigger_events: trigger });
+            prevTime = cur;
+            if (d?.state?.game) {
+                const g = d.state.game;
+                document.getElementById("readout").textContent = `P${g.period} ${g.clock} | ${g.home}-${g.away}`;
+            }
+        }
+        vid.addEventListener("play", () => {
+            if (timer) clearInterval(timer);
+            timer = setInterval(() => { if (!vid.paused) sync(true); }, 250);
+        });
+        vid.addEventListener("pause", () => { if (timer) { clearInterval(timer); timer = null; } });
+        vid.addEventListener("seeked", () => { prevTime = Math.max(0, (vid.currentTime || 0) - 0.2); sync(false); });
+
+        (async () => {
+            const d = await post("/api/playtest/load", { id: packId });
+            pack = d.playtest;
+            document.getElementById("stageTitle").textContent = pack.title;
+            document.getElementById("archiveLink").href = pack.archive_url;
+            document.getElementById("chapters").innerHTML = (pack.chapters || [])
+                .map(c => `<button class="btn btn-sm btn-aqua" onclick="jump(${c.video_sec})">${c.label}</button>`).join("");
+            vid.src = pack.video_url;
+            vid.currentTime = pack.default_start_sec || 0;
+            prevTime = Math.max(0, (pack.default_start_sec || 0) - 0.1);
+        })();
+    </script>
+</body>
+</html>

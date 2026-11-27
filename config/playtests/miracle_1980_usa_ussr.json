@@ -1,0 +1,74 @@
+{
+  "id": "miracle_1980_usa_ussr",
+  "title": "1980 Miracle on Ice (USA vs USSR)",
+  "subtitle": "February 22, 1980 - Lake Placid Olympics - Full ABC Broadcast",
+  "archive_url": "https://archive.org/details/olympics-1980-lake-placid-olympics-hockey-usa-vs-ussr-the-miracle-on-ice-480p-30",
+  "video_url": "https://archive.org/download/olympics-1980-lake-placid-olympics-hockey-usa-vs-ussr-the-miracle-on-ice-480p-30/Olympics%20-%201980%20Lake%20Placid%20Olympics%20-%20Hockey%20-%20USA%20VS%20USSR%20-%20%20The%20Miracle%20On%20Ice%20%28480p_30fps_H264-128kbit_AAC%29.mp4",
+  "default_start_sec": 300.0,
+  "teams": {
+    "home": {
+      "name": "UNITED STATES",
+      "short_name": "USA",
+      "logo": "/logos/home.svg",
+      "primary_color": "#1d4ed8",
+      "secondary_color": "#0f2d7a"
+    },
+    "away": {
+      "name": "SOVIET UNION",
+      "short_name": "URS",
+      "logo": "/logos/away.svg",
+      "primary_color": "#dc2626",
+      "secondary_color": "#7f1d1d"
+    }
+  },
+  "roster": {
+    "home": {
+      "players": [
+        { "number": "3", "name": "KEN MORROW", "position": "D", "goals": 0, "assists": 0 },
+        { "number": "10", "name": "MARK JOHNSON", "position": "F", "goals": 2, "assists": 0 },
+        { "number": "16", "name": "MARK PAVELICH", "position": "F", "goals": 0, "assists": 2 },
+        { "number": "21", "name": "MIKE ERUZIONE", "position": "F", "goals": 1, "assists": 0 },
+        { "number": "25", "name": "BUZZ SCHNEIDER", "position": "F", "goals": 1, "assists": 0 },
+        { "number": "30", "name": "JIM CRAIG", "position": "G", "goals": 0, "assists": 0 }
+      ]
+    },
+    "away": {
+      "players": [
+        { "number": "10", "name": "ALEKSANDR MALTSEV", "position": "F", "goals": 1, "assists": 0 },
+        { "number": "13", "name": "BORIS MIKHAILOV", "position": "F", "goals": 0, "assists": 0 },
+        { "number": "17", "name": "VLADIMIR KRUTOV", "position": "F", "goals": 1, "assists": 1 },
+        { "number": "24", "name": "SERGEI MAKAROV", "position": "F", "goals": 1, "assists": 0 },
+        { "number": "20", "name": "VLADISLAV TRETIAK", "position": "G", "goals": 0, "assists": 0 }
+      ]
+    }
+  },
+  "anchors": [
+    { "video_sec": 0.0, "period": "1", "clock_sec": 1200.0, "running": false, "home": 0, "away": 0, "home_sog": 0, "away_sog": 0, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 300.0, "period": "1", "clock_sec": 1200.0, "running": true, "home": 0, "away": 0, "home_sog": 0, "away_sog": 0, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 505.0, "period": "1", "clock_sec": 995.0, "running": true, "home": 0, "away": 0, "home_sog": 1, "away_sog": 4, "home_penalties": [], "away_penalties": [{ "player": "13", "seconds": 120 }] },
+    { "video_sec": 852.0, "period": "1", "clock_sec": 648.0, "running": false, "home": 0, "away": 1, "home_sog": 2, "away_sog": 8, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 1143.0, "period": "1", "clock_sec": 357.0, "running": false, "home": 1, "away": 1, "home_sog": 5, "away_sog": 11, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 1354.0, "period": "1", "clock_sec": 146.0, "running": false, "home": 1, "away": 2, "home_sog": 6, "away_sog": 14, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 1499.0, "period": "1", "clock_sec": 1.0, "running": false, "home": 2, "away": 2, "home_sog": 8, "away_sog": 15, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 2650.0, "period": "2", "clock_sec": 1062.0, "running": false, "home": 2, "away": 3, "home_sog": 10, "away_sog": 24, "home_penalties": [{ "player": "11", "seconds": 40 }], "away_penalties": [] },
+    { "video_sec": 5100.0, "period": "3", "clock_sec": 681.0, "running": false, "home": 3, "away": 3, "home_sog": 14, "away_sog": 34, "home_penalties": [], "away_penalties": [{ "player": "17", "seconds": 8 }] },
+    { "video_sec": 5240.0, "period": "3", "clock_sec": 600.0, "running": false, "home": 4, "away": 3, "home_sog": 15, "away_sog": 35, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 5840.0, "period": "3", "clock_sec": 59.0, "running": true, "home": 4, "away": 3, "home_sog": 16, "away_sog": 39, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 5900.0, "period": "3", "clock_sec": 0.0, "running": false, "home": 4, "away": 3, "home_sog": 16, "away_sog": 39, "home_penalties": [], "away_penalties": [] }
+  ],
+  "chapters": [
+    { "label": "Game Opening", "video_sec": 300.0 },
+    { "label": "1-1 Schneider", "video_sec": 1138.0 },
+    { "label": "2-2 Johnson (1st)", "video_sec": 1492.0 },
+    { "label": "3-3 Johnson PP", "video_sec": 5094.0 },
+    { "label": "4-3 Eruzione", "video_sec": 5234.0 },
+    { "label": "Final Minute Countdown", "video_sec": 5835.0 }
+  ],
+  "events": [
+    { "video_sec": 1143.0, "kind": "goal", "label": "USA Goal - #25 Buzz Schneider (14:03 P1)", "team": "home", "number": "25", "name": "BUZZ SCHNEIDER", "assists": ["#16 PAVELICH"], "period": "1", "time": "14:03", "duration": 5500 },
+    { "video_sec": 1499.0, "kind": "goal", "label": "USA Goal - #10 Mark Johnson (19:59 P1)", "team": "home", "number": "10", "name": "MARK JOHNSON", "assists": ["#23 CHRISTIAN", "#8 SILK"], "period": "1", "time": "19:59", "duration": 5500 },
+    { "video_sec": 5100.0, "kind": "goal", "label": "USA PP Goal - #10 Mark Johnson (8:39 P3)", "team": "home", "number": "10", "name": "MARK JOHNSON", "assists": ["#8 SILK"], "period": "3", "time": "8:39", "duration": 5500 },
+    { "video_sec": 5240.0, "kind": "goal", "label": "USA Game Winner - #21 Mike Eruzione (10:00 P3)", "team": "home", "number": "21", "name": "MIKE ERUZIONE", "assists": ["#16 PAVELICH", "#11 HARRINGTON"], "period": "3", "time": "10:00", "duration": 6500 },
+    { "video_sec": 5900.0, "kind": "period_summary", "label": "Final Horn - USA 4, USSR 3", "duration": 9000 }
+  ]
+}

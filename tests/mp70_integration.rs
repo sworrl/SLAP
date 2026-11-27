@@ -227,3 +227,112 @@ async fn test_http_router_smoke() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn test_saved_team_database_api() {
+    let dir = tempdir().unwrap();
+    let db = Database::open(Some(&dir.path().join("teamdb_test.db"))).unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app = AppState::new(Config::default(), db, root);
+    let router = build_router(app.clone());
+
+    let res = router
+        .clone()
+        .oneshot(Request::builder().uri("/api/team-db").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    let teams = v["teams"].as_array().unwrap();
+    assert!(teams.len() >= 6, "expected seeded reusable teams");
+
+    // Apply Detroit Red Wings (1988) to Home
+    let det_id = teams
+        .iter()
+        .find(|t| t["short_name"] == "DET")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let apply_res = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/team-db/{}/apply", det_id))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"side":"home"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(apply_res.status(), StatusCode::OK);
+    assert_eq!(app.config.read().unwrap().home_team.short_name, "DET");
+}
+
+#[tokio::test]
+async fn test_playtest_pack_and_mp70_sync() {
+    let dir = tempdir().unwrap();
+    let db = Database::open(Some(&dir.path().join("playtest_test.db"))).unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app = AppState::new(Config::default(), db, root);
+    let router = build_router(app.clone());
+
+    let res = router
+        .clone()
+        .oneshot(Request::builder().uri("/api/playtests").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let load_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/playtest/load")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"id":"redwings_1988_g5_p3"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(load_res.status(), StatusCode::OK);
+
+    // Sync at 2090s (Tim Higgins GWG, 4-3 Detroit, P3, 2:25 left)
+    let sync_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/playtest/sync")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"id":"redwings_1988_g5_p3","video_time":2090.0,"trigger_events":false}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sync_res.status(), StatusCode::OK);
+    let body = sync_res.into_body().collect().await.unwrap().to_bytes();
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["state"]["game"]["home"], 4);
+    assert_eq!(v["state"]["game"]["away"], 3);
+    assert_eq!(v["state"]["game"]["period"], "3");
+    assert_eq!(v["state"]["game"]["clock"], "2:25");
+
+    // Sync inside final minute (2290s -> tenths active)
+    let sync_t = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/playtest/sync")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"id":"redwings_1988_g5_p3","video_time":2290.5,"trigger_events":false}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sync_t.status(), StatusCode::OK);
+    let body_t = sync_t.into_body().collect().await.unwrap().to_bytes();
+    let vt: Value = serde_json::from_slice(&body_t).unwrap();
+    assert!(vt["state"]["game"]["clock_tenths"].is_string());
+}

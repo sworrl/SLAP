@@ -18,8 +18,7 @@
         const label = document.getElementById("replayLabel");
         let hideTimer = null;
         const ws = new SlapSocket();
-
-        ws.on("replay", (d) => {
+        ws.on("replay", d => {
             if (hideTimer) clearTimeout(hideTimer);
             label.textContent = (d && d.text) ? d.text : "INSTANT REPLAY";
             bug.classList.add("active");

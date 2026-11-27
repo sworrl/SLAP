@@ -25,7 +25,7 @@
                     <span class="goal-player" id="scorerName">PLAYER NAME</span>
                 </div>
                 <div class="goal-meta">
-                    <span id="goalAssists">Unassisted</span> &middot; <span id="goalTime">1ST - 15:32</span>
+                    <span id="goalTeam">HOME</span> &middot; <span id="goalAssists">Goal Scored</span> &middot; <span id="goalTime">1ST - 15:32</span>
                 </div>
             </div>
         </div>
@@ -35,9 +35,11 @@
         const splash = document.getElementById("goalSplash");
         const canvas = document.getElementById("goalCanvas");
         const ctx = canvas.getContext("2d");
+        let teamCfg = {};
         let particles = [];
         let animId = null;
         let hideTimer = null;
+        const normLogo = l => !l ? "/logos/home.svg" : (l.startsWith("/") ? l : `/logos/${l}`);
 
         function resize() {
             canvas.width = window.innerWidth;
@@ -46,12 +48,12 @@
         resize();
         window.addEventListener("resize", resize);
 
-        function spawnBurst(teamColor) {
+        function spawnBurst(prim, sec) {
             particles = [];
             const cx = canvas.width / 2;
             const cy = canvas.height / 2;
-            const palette = [teamColor, "#fbbf24", "#ffffff", "#38bdf8", teamColor];
-            for (let i = 0; i < 160; i++) {
+            const palette = [prim, sec, "#ffffff", "#e0f2fe", prim, "#fde047"];
+            for (let i = 0; i < 165; i++) {
                 const angle = Math.random() * Math.PI * 2;
                 const speed = 3 + Math.random() * 14;
                 particles.push({
@@ -59,11 +61,11 @@
                     y: cy + (Math.random() - 0.5) * 60,
                     vx: Math.cos(angle) * speed,
                     vy: Math.sin(angle) * speed - 3,
-                    size: 3 + Math.random() * 6,
+                    size: 3 + Math.random() * 6.5,
                     color: palette[Math.floor(Math.random() * palette.length)],
                     alpha: 1,
-                    decay: 0.008 + Math.random() * 0.01,
-                    rect: Math.random() > 0.45,
+                    decay: 0.008 + Math.random() * 0.009,
+                    rect: Math.random() > 0.5,
                     rot: Math.random() * Math.PI,
                     vrot: (Math.random() - 0.5) * 0.2
                 });
@@ -92,8 +94,13 @@
                 if (p.rect) {
                     ctx.fillRect(-p.size / 2, -p.size / 2, p.size * 1.4, p.size * 0.7);
                 } else {
+                    // Glossy Aero bubble orb
                     ctx.beginPath();
-                    ctx.arc(0, 0, p.size * 0.55, 0, Math.PI * 2);
+                    ctx.arc(0, 0, p.size * 0.65, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = "rgba(255,255,255,0.65)";
+                    ctx.beginPath();
+                    ctx.arc(-p.size * 0.2, -p.size * 0.2, p.size * 0.22, 0, Math.PI * 2);
                     ctx.fill();
                 }
                 ctx.restore();
@@ -116,32 +123,36 @@
 
         function showGoal(data) {
             if (hideTimer) clearTimeout(hideTimer);
-            const isHome = (data.team || "home").toLowerCase() === "home";
+            const isHome = (data.team || "home").toLowerCase() !== "away";
+            const sideCfg = isHome ? (teamCfg.home || {}) : (teamCfg.away || {});
+            const prim = data.primary_color || sideCfg.primary_color || (isHome ? "#1d6ce0" : "#dc2626");
+            const sec = data.secondary_color || sideCfg.secondary_color || (isHome ? "#0f3f8f" : "#8b1414");
+            const logo = normLogo(data.logo || sideCfg.logo, isHome ? "/logos/home.svg" : "/logos/away.svg");
+
+            splash.style.setProperty("--fx-primary", prim);
+            splash.style.setProperty("--fx-secondary", sec);
             splash.className = "goal-splash active " + (isHome ? "home" : "away");
-            document.getElementById("logoImg").src = "/logos/" + (isHome ? "home" : "away") + ".svg";
+            document.getElementById("logoImg").src = logo;
             document.getElementById("scorerNumber").textContent = "#" + (data.number || "00");
-            document.getElementById("scorerName").textContent = data.name || (isHome ? "HOME GOAL" : "AWAY GOAL");
+            document.getElementById("scorerName").textContent = data.name || data.team_name || sideCfg.name || (isHome ? "HOME GOAL" : "AWAY GOAL");
+            document.getElementById("goalTeam").textContent = data.team_name || sideCfg.name || (isHome ? "HOME" : "AWAY");
             const assists = data.assists || [];
             document.getElementById("goalAssists").textContent = assists.length ? "Assists: " + assists.join(", ") : "Goal Scored";
             document.getElementById("goalTime").textContent = formatPeriod(data.period) + " - " + (data.time || "00:00");
 
-            const cs = getComputedStyle(document.documentElement);
-            const teamColor = cs.getPropertyValue(isHome ? "--home-primary" : "--away-primary").trim() || (isHome ? "#1d6ce0" : "#dc2626");
-            spawnBurst(teamColor);
-
-            if (data.duration) {
-                hideTimer = setTimeout(hideGoal, data.duration);
-            }
+            spawnBurst(prim, sec);
+            if (data.duration) hideTimer = setTimeout(hideGoal, data.duration);
         }
 
-        function hideGoal() {
-            splash.classList.remove("active");
-        }
+        function hideGoal() { splash.classList.remove("active"); }
 
         function applyTeams(cfg) {
+            teamCfg = cfg || {};
             const root = document.documentElement;
             if (cfg.home && cfg.home.primary_color) root.style.setProperty("--home-primary", cfg.home.primary_color);
+            if (cfg.home && cfg.home.secondary_color) root.style.setProperty("--home-secondary", cfg.home.secondary_color);
             if (cfg.away && cfg.away.primary_color) root.style.setProperty("--away-primary", cfg.away.primary_color);
+            if (cfg.away && cfg.away.secondary_color) root.style.setProperty("--away-secondary", cfg.away.secondary_color);
         }
 
         fetch("/api/teams").then(r => r.json()).then(applyTeams).catch(() => {});
@@ -151,14 +162,7 @@
         ws.on("teams_update", applyTeams);
 
         window.showGoalDemo = () => showGoal({
-            team: "home", number: "93", name: "FALCONS GOAL", assists: ["#24", "#79"], period: "2", time: "6:34", duration: 8000
-        });
-
-        window.addEventListener("message", (e) => {
-            if (!e.data) return;
-            if (e.data.type === "goal") showGoal(e.data.data);
-            else if (e.data.type === "hide_goal") hideGoal();
-            else if (e.data.type === "team_config") applyTeams(e.data.data);
+            team: "home", number: "93", name: "D. PATEL", assists: ["#19 J. TORRES", "#24 M. CHEN"], period: "2", time: "6:34", duration: 8000
         });
     </script>
 </body>

@@ -398,12 +398,20 @@ pub fn apply_mp70_packet(app: &AppState, packet: &[u8], emit_goal_splash: bool) 
     if emit_goal_splash {
         if let Some(side) = goal_side {
             let team_lc = side.to_lowercase();
+            let team_cfg = {
+                let cfg = app.config.read().unwrap();
+                if team_lc == "away" { cfg.away_team.clone() } else { cfg.home_team.clone() }
+            };
             app.emit(
                 "goal",
                 serde_json::json!({
                     "team": team_lc,
+                    "team_name": team_cfg.name,
+                    "logo": team_cfg.logo,
+                    "primary_color": team_cfg.primary_color,
+                    "secondary_color": team_cfg.secondary_color,
                     "number": "00",
-                    "name": if side == "HOME" { home_name } else { away_name },
+                    "name": team_cfg.name,
                     "assists": [],
                     "period": gd.period,
                     "time": gd.clock,

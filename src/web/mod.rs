@@ -22,9 +22,9 @@ use crate::core::app_state::{save_roster_to_disk, AppState};
 use crate::core::state::{RosterPlayer, WsEvent};
 use crate::parser::{PenaltySlot, ProtocolMode};
 use crate::serial::{
-    list_serial_ports, pause_replay, seek_replay, set_replay_speed, start_recording, start_replay,
-    start_serial_reader, start_simulator, stop_recording, stop_replay, stop_serial_reader,
-    stop_simulator,
+    apply_playtest_sync, list_serial_ports, load_all_playtests, load_playtest_by_id, pause_replay,
+    seek_replay, set_replay_speed, start_recording, start_replay, start_serial_reader,
+    start_simulator, stop_recording, stop_replay, stop_serial_reader, stop_simulator,
 };
 
 pub fn build_router(app: Arc<AppState>) -> Router {
@@ -46,10 +46,14 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/api/bug/show", post(show_bug))
         .route("/api/bug/hide", post(hide_bug))
         .route("/api/horn", post(trigger_horn))
-        // Teams & Logos
+        // Teams & Logos & Reusable Team Database
         .route("/api/teams", get(get_teams).post(update_teams))
         .route("/api/teams/logos", get(list_logos))
         .route("/api/teams/logo/upload", post(upload_logo))
+        .route("/api/team-db", get(api_list_saved_teams).post(api_upsert_saved_team))
+        .route("/api/team-db/save-current", post(api_save_current_team))
+        .route("/api/team-db/{id}", delete(api_delete_saved_team))
+        .route("/api/team-db/{id}/apply", post(api_apply_saved_team))
         // Rosters
         .route("/api/roster", get(get_all_rosters))
         .route("/api/roster/reset", post(reset_roster_stats))
@@ -98,7 +102,11 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/api/system/serial/data", get(api_serial_data))
         .route("/api/system/serial/record/start", post(api_record_start))
         .route("/api/system/serial/record/stop", post(api_record_stop))
-        // Simulator
+        // Simulator & Video Playtest
+        .route("/playtest", get(serve_playtest_page))
+        .route("/api/playtests", get(api_list_playtests))
+        .route("/api/playtest/load", post(api_load_playtest))
+        .route("/api/playtest/sync", post(api_sync_playtest))
         .route("/api/simulator/start", post(api_sim_start))
         .route("/api/simulator/stop", post(api_sim_stop))
         .route("/api/simulator/reset", post(api_sim_reset))
@@ -144,6 +152,10 @@ async fn serve_docs_page(State(app): State<Arc<AppState>>) -> impl IntoResponse 
 
 async fn serve_scorebug(State(app): State<Arc<AppState>>) -> impl IntoResponse {
     read_html(app.root_dir.join("web").join("scorebug.html")).await
+}
+
+async fn serve_playtest_page(State(app): State<Arc<AppState>>) -> impl IntoResponse {
+    read_html(app.root_dir.join("web").join("playtest.html")).await
 }
 
 async fn serve_overlay(
@@ -315,7 +327,7 @@ async fn trigger_goal(State(app): State<Arc<AppState>>, Json(data): Json<Value>)
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "side must be HOME or AWAY"}))).into_response();
     }
 
-    let (team_name, period, clock) = {
+    let (team_name, team_logo, prim_col, sec_col, period, clock) = {
         let mut sys = app.system.write().unwrap();
         if side == "HOME" {
             sys.game.home_score += 1;
@@ -324,16 +336,35 @@ async fn trigger_goal(State(app): State<Arc<AppState>>, Json(data): Json<Value>)
         }
         sys.game.last_goal = Some(side.clone());
         sys.game.touch();
-        let name = if side == "HOME" { sys.game.home_name.clone() } else { sys.game.away_name.clone() };
-        (name, sys.game.period.clone(), sys.game.clock.clone())
+        let cfg = app.config.read().unwrap();
+        let tc = if side == "HOME" { &cfg.home_team } else { &cfg.away_team };
+        (
+            tc.name.clone(),
+            tc.logo.clone(),
+            tc.primary_color.clone(),
+            tc.secondary_color.clone(),
+            sys.game.period.clone(),
+            sys.game.clock.clone(),
+        )
     };
+    let num = data.get("number").and_then(|v| v.as_str()).unwrap_or("00");
+    let resolved_name = data
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .or_else(|| app.lookup_player_name(&side.to_lowercase(), num))
+        .unwrap_or_else(|| team_name.clone());
     app.broadcast_state();
     app.emit(
         "goal",
         json!({
             "team": side.to_lowercase(),
-            "number": data.get("number").and_then(|v| v.as_str()).unwrap_or("00"),
-            "name": data.get("name").and_then(|v| v.as_str()).unwrap_or(&team_name),
+            "team_name": team_name,
+            "logo": team_logo,
+            "primary_color": prim_col,
+            "secondary_color": sec_col,
+            "number": num,
+            "name": resolved_name,
             "assists": data.get("assists").cloned().unwrap_or_else(|| json!([])),
             "period": period,
             "time": clock,
@@ -708,11 +739,28 @@ async fn overlay_goal(State(app): State<Arc<AppState>>, Json(data): Json<Value>)
         let sys = app.system.read().unwrap();
         (sys.game.period.clone(), sys.game.clock.clone())
     };
-    let team = data.get("team").and_then(|v| v.as_str()).unwrap_or("home").to_string();
+    let team = data.get("team").and_then(|v| v.as_str()).unwrap_or("home").to_lowercase();
+    let team_cfg = {
+        let cfg = app.config.read().unwrap();
+        if team == "away" { cfg.away_team.clone() } else { cfg.home_team.clone() }
+    };
+    let num = data.get("number").and_then(|v| v.as_str()).unwrap_or("00");
+    let resolved_name = data
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.to_string())
+        .or_else(|| app.lookup_player_name(&team, num))
+        .unwrap_or_else(|| team_cfg.name.clone());
+
     let payload = json!({
         "team": team,
-        "number": data.get("number").and_then(|v| v.as_str()).unwrap_or("00"),
-        "name": data.get("name").and_then(|v| v.as_str()).unwrap_or("GOAL SCORER"),
+        "team_name": data.get("team_name").and_then(|v| v.as_str()).unwrap_or(&team_cfg.name),
+        "logo": data.get("logo").and_then(|v| v.as_str()).unwrap_or(&team_cfg.logo),
+        "primary_color": data.get("primary_color").and_then(|v| v.as_str()).unwrap_or(&team_cfg.primary_color),
+        "secondary_color": data.get("secondary_color").and_then(|v| v.as_str()).unwrap_or(&team_cfg.secondary_color),
+        "number": num,
+        "name": resolved_name,
         "assists": data.get("assists").cloned().unwrap_or_else(|| json!([])),
         "period": data.get("period").and_then(|v| v.as_str()).unwrap_or(&period),
         "time": data.get("time").and_then(|v| v.as_str()).unwrap_or(&clock),
@@ -1155,6 +1203,74 @@ async fn api_sim_reset(State(app): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({ "status": "ok" }))
 }
 
+// ============ Historic Video Overlay Playtest ============
+
+async fn api_list_playtests(State(app): State<Arc<AppState>>) -> Json<Value> {
+    let list = load_all_playtests(&app.root_dir);
+    Json(json!({ "status": "ok", "playtests": list }))
+}
+
+async fn api_load_playtest(State(app): State<Arc<AppState>>, Json(data): Json<Value>) -> impl IntoResponse {
+    let id = data.get("id").and_then(|v| v.as_str()).unwrap_or("redwings_1988_g5_p3");
+    let pack = match load_playtest_by_id(&app.root_dir, id) {
+        Ok(p) => p,
+        Err(e) => return (StatusCode::NOT_FOUND, Json(json!({ "error": e }))).into_response(),
+    };
+
+    stop_serial_reader(&app);
+    stop_replay(&app);
+    stop_simulator(&app);
+
+    {
+        let mut cfg = app.config.write().unwrap();
+        cfg.home_team = pack.teams.home.clone();
+        cfg.away_team = pack.teams.away.clone();
+    }
+    {
+        let mut r = app.roster.write().unwrap();
+        *r = pack.roster.clone();
+    }
+    {
+        let mut p = app.parser.lock().unwrap();
+        p.reset_stats();
+        p.set_protocol_mode(ProtocolMode::Auto);
+    }
+    app.hockey.lock().unwrap().reset();
+    {
+        let mut sys = app.system.write().unwrap();
+        sys.bug_visible = true;
+        sys.game.home_name = pack.teams.home.name.clone();
+        sys.game.away_name = pack.teams.away.name.clone();
+    }
+
+    let teams_json = json!({ "home": pack.teams.home, "away": pack.teams.away });
+    app.emit("teams_update", &teams_json);
+    app.emit("roster_update", &pack.roster);
+
+    let start_sec = data.get("start_sec").and_then(|v| v.as_f64()).unwrap_or(pack.default_start_sec);
+    let synced = apply_playtest_sync(&app, &pack, start_sec, None, false);
+
+    Json(json!({
+        "status": "ok",
+        "playtest": pack,
+        "synced": synced,
+    })).into_response()
+}
+
+async fn api_sync_playtest(State(app): State<Arc<AppState>>, Json(data): Json<Value>) -> impl IntoResponse {
+    let id = data.get("id").and_then(|v| v.as_str()).unwrap_or("redwings_1988_g5_p3");
+    let pack = match load_playtest_by_id(&app.root_dir, id) {
+        Ok(p) => p,
+        Err(e) => return (StatusCode::NOT_FOUND, Json(json!({ "error": e }))).into_response(),
+    };
+    let video_time = data.get("video_time").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let prev_time = data.get("prev_time").and_then(|v| v.as_f64());
+    let trigger_events = data.get("trigger_events").and_then(|v| v.as_bool()).unwrap_or(true);
+
+    let state = apply_playtest_sync(&app, &pack, video_time, prev_time, trigger_events);
+    Json(json!({ "status": "ok", "state": state })).into_response()
+}
+
 // ============ CasparCG, System & Docs ============
 
 async fn api_caspar_status(State(app): State<Arc<AppState>>) -> Json<Value> {
@@ -1367,4 +1483,134 @@ async fn api_stat_leaders(State(app): State<Arc<AppState>>, Query(q): Query<Lead
         Ok(leaders) => Json(json!({ "status": "ok", "leaders": leaders })).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
     }
+}
+
+// ============ Reusable SQLite Team Database ============
+
+async fn api_list_saved_teams(State(app): State<Arc<AppState>>) -> impl IntoResponse {
+    match app.db.lock().unwrap().list_saved_teams() {
+        Ok(teams) => Json(json!({ "status": "ok", "teams": teams })).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+async fn api_upsert_saved_team(State(app): State<Arc<AppState>>, Json(data): Json<Value>) -> impl IntoResponse {
+    let id = data.get("id").and_then(|v| v.as_i64());
+    let name = data.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let short_name = data.get("short_name").and_then(|v| v.as_str()).unwrap_or("TM");
+    let logo = data.get("logo").and_then(|v| v.as_str()).unwrap_or("/logos/home.svg");
+    let prim = data.get("primary_color").and_then(|v| v.as_str()).unwrap_or("#1d6ce0");
+    let sec = data.get("secondary_color").and_then(|v| v.as_str()).unwrap_or("#0f3f8f");
+    let acc = data.get("accent_color").and_then(|v| v.as_str()).unwrap_or("#38bdf8");
+    let players: Vec<RosterPlayer> = data
+        .get("players")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+
+    match app
+        .db
+        .lock()
+        .unwrap()
+        .upsert_saved_team(id, name, short_name, logo, prim, sec, acc, &players)
+    {
+        Ok(team) => Json(json!({ "status": "ok", "team": team })).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+async fn api_delete_saved_team(State(app): State<Arc<AppState>>, AxumPath(id): AxumPath<i64>) -> impl IntoResponse {
+    match app.db.lock().unwrap().delete_saved_team(id) {
+        Ok(true) => Json(json!({ "status": "ok" })).into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error": "Saved team not found"}))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+async fn api_save_current_team(State(app): State<Arc<AppState>>, Json(data): Json<Value>) -> impl IntoResponse {
+    let side = data.get("side").and_then(|v| v.as_str()).unwrap_or("home").to_lowercase();
+    if side != "home" && side != "away" {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": "side must be home or away"}))).into_response();
+    }
+    let team_cfg = {
+        let cfg = app.config.read().unwrap();
+        if side == "home" { cfg.home_team.clone() } else { cfg.away_team.clone() }
+    };
+    let players = {
+        let r = app.roster.read().unwrap();
+        if side == "home" { r.home.players.clone() } else { r.away.players.clone() }
+    };
+    match app.db.lock().unwrap().upsert_saved_team(
+        None,
+        &team_cfg.name,
+        &team_cfg.short_name,
+        &team_cfg.logo,
+        &team_cfg.primary_color,
+        &team_cfg.secondary_color,
+        "#38bdf8",
+        &players,
+    ) {
+        Ok(team) => Json(json!({ "status": "ok", "team": team })).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+async fn api_apply_saved_team(
+    State(app): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<i64>,
+    Json(data): Json<Value>,
+) -> impl IntoResponse {
+    let side = data.get("side").and_then(|v| v.as_str()).unwrap_or("home").to_lowercase();
+    if side != "home" && side != "away" {
+        return (StatusCode::BAD_REQUEST, Json(json!({"error": "side must be home or away"}))).into_response();
+    }
+    let saved = match app.db.lock().unwrap().get_saved_team(id) {
+        Ok(Some(t)) => t,
+        Ok(None) => return (StatusCode::NOT_FOUND, Json(json!({"error": "Saved team not found"}))).into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    };
+
+    let patch = TeamConfig {
+        name: saved.name.clone(),
+        short_name: saved.short_name.clone(),
+        logo: saved.logo.clone(),
+        primary_color: saved.primary_color.clone(),
+        secondary_color: saved.secondary_color.clone(),
+    };
+
+    let teams_json = {
+        let mut cfg = app.config.write().unwrap();
+        if side == "home" {
+            cfg.home_team = patch.clone();
+        } else {
+            cfg.away_team = patch.clone();
+        }
+        json!({ "home": cfg.home_team, "away": cfg.away_team })
+    };
+
+    {
+        let mut sys = app.system.write().unwrap();
+        if side == "home" {
+            sys.game.home_name = saved.name.clone();
+        } else {
+            sys.game.away_name = saved.name.clone();
+        }
+        sys.game.touch();
+    }
+
+    let roster_snapshot = {
+        let mut r = app.roster.write().unwrap();
+        if side == "home" {
+            r.home.players = saved.players.clone();
+        } else {
+            r.away.players = saved.players.clone();
+        }
+        r.clone()
+    };
+
+    app.emit("teams_update", &teams_json);
+    app.emit("roster_update", &roster_snapshot);
+    app.broadcast_state();
+
+    Json(json!({ "status": "ok", "side": side, "team": saved })).into_response()
 }

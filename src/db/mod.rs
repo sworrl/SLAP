@@ -3,6 +3,8 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+use crate::core::state::RosterPlayer;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameRecord {
     pub id: i64,
@@ -50,6 +52,19 @@ pub struct PlayerStatRecord {
     pub assists: i64,
     pub points: i64,
     pub penalty_minutes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedTeam {
+    pub id: i64,
+    pub name: String,
+    pub short_name: String,
+    pub logo: String,
+    pub primary_color: String,
+    pub secondary_color: String,
+    pub accent_color: String,
+    pub updated_at: Option<String>,
+    pub players: Vec<RosterPlayer>,
 }
 
 pub fn default_db_path() -> PathBuf {
@@ -151,9 +166,31 @@ impl Database {
                 penalty_minutes INTEGER DEFAULT 0,
                 UNIQUE(player_number, team, season)
             );
+            CREATE TABLE IF NOT EXISTS saved_teams (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE,
+                short_name TEXT NOT NULL DEFAULT 'TM',
+                logo TEXT NOT NULL DEFAULT '/logos/home.svg',
+                primary_color TEXT NOT NULL DEFAULT '#1d6ce0',
+                secondary_color TEXT NOT NULL DEFAULT '#0f3f8f',
+                accent_color TEXT NOT NULL DEFAULT '#38bdf8',
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS saved_players (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                team_id INTEGER NOT NULL,
+                number TEXT NOT NULL,
+                name TEXT NOT NULL,
+                position TEXT NOT NULL DEFAULT 'F',
+                goals INTEGER NOT NULL DEFAULT 0,
+                assists INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(team_id, number),
+                FOREIGN KEY (team_id) REFERENCES saved_teams(id) ON DELETE CASCADE
+            );
             ",
         )
         .map_err(|e| format!("Schema error: {}", e))?;
+        self.seed_default_teams_if_empty()?;
         Ok(())
     }
 
@@ -374,6 +411,255 @@ impl Database {
             out.push(r.map_err(|e| e.to_string())?);
         }
         Ok(out)
+    }
+
+    pub fn seed_default_teams_if_empty(&self) -> Result<(), String> {
+        let conn = self.connect()?;
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM saved_teams", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if count > 0 {
+            return Ok(());
+        }
+        drop(conn);
+
+        let p = |num: &str, name: &str, pos: &str, g: u32, a: u32| RosterPlayer {
+            number: num.to_string(),
+            name: name.to_string(),
+            position: pos.to_string(),
+            goals: g,
+            assists: a,
+        };
+
+        let presets = vec![
+            ("FALCONS", "FAL", "/logos/home.svg", "#1d6ce0", "#0f3f8f", "#38bdf8", vec![
+                p("19", "J. TORRES", "C", 14, 18),
+                p("24", "M. CHEN", "RW", 11, 15),
+                p("79", "C. KOWALSKI", "D", 4, 16),
+                p("93", "D. PATEL", "LW", 9, 12),
+                p("31", "S. MILLER", "G", 0, 1),
+            ]),
+            ("WOLVES", "WOL", "/logos/away.svg", "#dc2626", "#8b1414", "#fb923c", vec![
+                p("14", "A. NOVAK", "C", 12, 11),
+                p("54", "R. BROOKS", "D", 3, 14),
+                p("91", "T. SATO", "RW", 15, 9),
+                p("33", "L. BENNETT", "G", 0, 0),
+            ]),
+            ("DETROIT RED WINGS (1988)", "DET", "/logos/home.svg", "#ce1126", "#7f0a17", "#fda4af", vec![
+                p("2", "RICK ZOMBO", "D", 0, 1),
+                p("9", "JOHN CHABOT", "F", 1, 0),
+                p("10", "GERARD GALLANT", "F", 0, 0),
+                p("19", "STEVE YZERMAN", "F", 0, 0),
+                p("20", "TIM HIGGINS", "F", 1, 0),
+                p("24", "BOB PROBERT", "F", 1, 1),
+                p("31", "GREG STEFAN", "G", 0, 0),
+            ]),
+            ("ST. LOUIS BLUES (1988)", "STL", "/logos/away.svg", "#002f87", "#001b52", "#fbbf24", vec![
+                p("9", "DOUG GILMOUR", "F", 0, 1),
+                p("15", "STEVE BOZEK", "F", 1, 0),
+                p("16", "BRETT HULL", "F", 0, 0),
+                p("22", "RICK MEAGHER", "F", 0, 1),
+                p("24", "BERNIE FEDERKO", "F", 0, 0),
+                p("31", "GREG MILLEN", "G", 0, 0),
+            ]),
+            ("UNITED STATES (1980)", "USA", "/logos/home.svg", "#1d4ed8", "#0f2d7a", "#ef4444", vec![
+                p("3", "KEN MORROW", "D", 0, 0),
+                p("10", "MARK JOHNSON", "F", 2, 0),
+                p("16", "MARK PAVELICH", "F", 0, 2),
+                p("21", "MIKE ERUZIONE", "F", 1, 0),
+                p("25", "BUZZ SCHNEIDER", "F", 1, 0),
+                p("30", "JIM CRAIG", "G", 0, 0),
+            ]),
+            ("SOVIET UNION (1980)", "URS", "/logos/away.svg", "#dc2626", "#7f1d1d", "#fbbf24", vec![
+                p("10", "ALEKSANDR MALTSEV", "F", 1, 0),
+                p("13", "BORIS MIKHAILOV", "F", 0, 0),
+                p("17", "VLADIMIR KRUTOV", "F", 1, 1),
+                p("24", "SERGEI MAKAROV", "F", 1, 0),
+                p("20", "VLADISLAV TRETIAK", "G", 0, 0),
+            ]),
+        ];
+
+        for (name, short_name, logo, prim, sec, acc, players) in presets {
+            let _ = self.upsert_saved_team(None, name, short_name, logo, prim, sec, acc, &players)?;
+        }
+        Ok(())
+    }
+
+    pub fn list_saved_teams(&self) -> Result<Vec<SavedTeam>, String> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, short_name, logo, primary_color, secondary_color, accent_color, updated_at
+                 FROM saved_teams ORDER BY name ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(SavedTeam {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    short_name: r.get(2)?,
+                    logo: r.get(3)?,
+                    primary_color: r.get(4)?,
+                    secondary_color: r.get(5)?,
+                    accent_color: r.get(6)?,
+                    updated_at: r.get(7)?,
+                    players: Vec::new(),
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut teams = Vec::new();
+        for r in rows {
+            teams.push(r.map_err(|e| e.to_string())?);
+        }
+        for t in &mut teams {
+            t.players = self.load_saved_players(&conn, t.id)?;
+        }
+        Ok(teams)
+    }
+
+    pub fn get_saved_team(&self, id: i64) -> Result<Option<SavedTeam>, String> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, short_name, logo, primary_color, secondary_color, accent_color, updated_at
+                 FROM saved_teams WHERE id = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt
+            .query_map([id], |r| {
+                Ok(SavedTeam {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    short_name: r.get(2)?,
+                    logo: r.get(3)?,
+                    primary_color: r.get(4)?,
+                    secondary_color: r.get(5)?,
+                    accent_color: r.get(6)?,
+                    updated_at: r.get(7)?,
+                    players: Vec::new(),
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        if let Some(row) = rows.next() {
+            let mut team = row.map_err(|e| e.to_string())?;
+            team.players = self.load_saved_players(&conn, team.id)?;
+            Ok(Some(team))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn load_saved_players(&self, conn: &Connection, team_id: i64) -> Result<Vec<RosterPlayer>, String> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT number, name, position, goals, assists
+                 FROM saved_players WHERE team_id = ?1
+                 ORDER BY CAST(number AS INTEGER), number ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([team_id], |r| {
+                Ok(RosterPlayer {
+                    number: r.get(0)?,
+                    name: r.get(1)?,
+                    position: r.get(2)?,
+                    goals: r.get::<_, i64>(3)? as u32,
+                    assists: r.get::<_, i64>(4)? as u32,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_saved_team(
+        &self,
+        id: Option<i64>,
+        name: &str,
+        short_name: &str,
+        logo: &str,
+        primary_color: &str,
+        secondary_color: &str,
+        accent_color: &str,
+        players: &[RosterPlayer],
+    ) -> Result<SavedTeam, String> {
+        let conn = self.connect()?;
+        let now = Local::now().to_rfc3339();
+        let clean_name = name.trim().to_uppercase();
+        let clean_short = short_name.trim().to_uppercase();
+        if clean_name.is_empty() {
+            return Err("Team name required".to_string());
+        }
+
+        let team_id = if let Some(tid) = id {
+            conn.execute(
+                "UPDATE saved_teams
+                 SET name = ?1, short_name = ?2, logo = ?3, primary_color = ?4, secondary_color = ?5, accent_color = ?6, updated_at = ?7
+                 WHERE id = ?8",
+                params![clean_name, clean_short, logo, primary_color, secondary_color, accent_color, now, tid],
+            )
+            .map_err(|e| e.to_string())?;
+            tid
+        } else {
+            conn.execute(
+                "INSERT INTO saved_teams (name, short_name, logo, primary_color, secondary_color, accent_color, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(name) DO UPDATE SET
+                   short_name = excluded.short_name,
+                   logo = excluded.logo,
+                   primary_color = excluded.primary_color,
+                   secondary_color = excluded.secondary_color,
+                   accent_color = excluded.accent_color,
+                   updated_at = excluded.updated_at",
+                params![clean_name, clean_short, logo, primary_color, secondary_color, accent_color, now],
+            )
+            .map_err(|e| e.to_string())?;
+            conn.query_row("SELECT id FROM saved_teams WHERE name = ?1", [&clean_name], |r| r.get::<_, i64>(0))
+                .map_err(|e| e.to_string())?
+        };
+
+        conn.execute("DELETE FROM saved_players WHERE team_id = ?1", [team_id])
+            .map_err(|e| e.to_string())?;
+        for pl in players {
+            let num = pl.number.trim();
+            if num.is_empty() {
+                continue;
+            }
+            conn.execute(
+                "INSERT INTO saved_players (team_id, number, name, position, goals, assists)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(team_id, number) DO UPDATE SET
+                   name = excluded.name,
+                   position = excluded.position,
+                   goals = excluded.goals,
+                   assists = excluded.assists",
+                params![
+                    team_id,
+                    num,
+                    pl.name.trim().to_uppercase(),
+                    pl.position.trim().to_uppercase(),
+                    pl.goals as i64,
+                    pl.assists as i64
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        drop(conn);
+        self.get_saved_team(team_id)?
+            .ok_or_else(|| "Failed to read back saved team".to_string())
+    }
+
+    pub fn delete_saved_team(&self, id: i64) -> Result<bool, String> {
+        let conn = self.connect()?;
+        let n = conn
+            .execute("DELETE FROM saved_teams WHERE id = ?1", [id])
+            .map_err(|e| e.to_string())?;
+        Ok(n > 0)
     }
 }
 

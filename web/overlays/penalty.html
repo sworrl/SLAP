@@ -9,46 +9,81 @@
 <body>
     <div class="overlay-canvas">
         <div class="penalty-box" id="penaltyBox">
-            <div class="pen-panel home" id="homePenalties" style="display:none;">
-                <div class="pen-panel-title" id="homeTeamName">HOME PENALTIES</div>
-                <div id="homePenaltyList"></div>
+            <div class="pen-panel home" id="homePenPanel" style="display:none;">
+                <div class="pen-panel-title"><img id="hPenLogo" src="/logos/home.svg" alt=""><span id="homeTitle">HOME PENALTIES</span></div>
+                <div id="homeList"></div>
             </div>
-            <div class="pen-panel away" id="awayPenalties" style="display:none;">
-                <div class="pen-panel-title" id="awayTeamName">AWAY PENALTIES</div>
-                <div id="awayPenaltyList"></div>
+            <div class="pen-panel away" id="awayPenPanel" style="display:none;">
+                <div class="pen-panel-title"><img id="aPenLogo" src="/logos/away.svg" alt=""><span id="awayTitle">AWAY PENALTIES</span></div>
+                <div id="awayList"></div>
             </div>
         </div>
     </div>
     <script>
-        const penalties = { home: [], away: [] };
         const fmt = s => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+        const normLogo = l => !l ? "/logos/home.svg" : (l.startsWith("/") ? l : `/logos/${l}`);
+        let state = { home: [], away: [] };
+        let rosterData = { home: { players: [] }, away: { players: [] } };
 
-        function render(team) {
-            const list = document.getElementById(team + "PenaltyList");
-            list.innerHTML = penalties[team].map(p => `
-                <div class="pen-item">
-                    <span class="pnum">#${p.number || "00"}</span>
-                    <span style="flex:1;font-weight:700;">${p.name || "PENALTY"}</span>
-                    <span class="ptime">${fmt(p.timeRemaining || 0)}</span>
-                </div>
-            `).join("");
-            document.getElementById(team + "Penalties").style.display = penalties[team].length ? "block" : "none";
-            document.getElementById("penaltyBox").style.display = (penalties.home.length || penalties.away.length) ? "flex" : "none";
+        function findPlayerName(side, num) {
+            const list = side === "away" ? (rosterData.away?.players || []) : (rosterData.home?.players || []);
+            const hit = list.find(p => String(p.number) === String(num));
+            return hit ? hit.name : "";
         }
 
-        function updatePenalties(data) {
-            if (data.home !== undefined) { penalties.home = data.home; render("home"); }
-            if (data.away !== undefined) { penalties.away = data.away; render("away"); }
-            if (data.homeTeamName) document.getElementById("homeTeamName").textContent = data.homeTeamName + " PENALTIES";
-            if (data.awayTeamName) document.getElementById("awayTeamName").textContent = data.awayTeamName + " PENALTIES";
+        function renderList(panelId, listId, items, side) {
+            const panel = document.getElementById(panelId);
+            const list = document.getElementById(listId);
+            if (!items || items.length === 0) {
+                panel.style.display = "none";
+                return;
+            }
+            panel.style.display = "block";
+            list.innerHTML = items.map(p => {
+                const num = p.number || p.player || "00";
+                const nm = p.name && !p.name.startsWith("Player #") ? p.name : (findPlayerName(side, num) || p.name || "PENALTY");
+                const sec = p.timeRemaining ?? p.seconds ?? 120;
+                return `<div class="pen-item"><span class="pnum">#${num}</span><span class="pname">${nm}</span><span class="ptime">${fmt(sec)}</span></div>`;
+            }).join("");
         }
 
+        function update() {
+            const box = document.getElementById("penaltyBox");
+            const active = state.home.length > 0 || state.away.length > 0;
+            box.style.display = active ? "flex" : "none";
+            renderList("homePenPanel", "homeList", state.home, "home");
+            renderList("awayPenPanel", "awayList", state.away, "away");
+        }
+
+        function applyTeams(cfg) {
+            if (!cfg) return;
+            const root = document.documentElement;
+            if (cfg.home) {
+                if (cfg.home.primary_color) root.style.setProperty("--home-primary", cfg.home.primary_color);
+                if (cfg.home.name) document.getElementById("homeTitle").textContent = cfg.home.name + " PENALTIES";
+                if (cfg.home.logo) document.getElementById("hPenLogo").src = normLogo(cfg.home.logo);
+            }
+            if (cfg.away) {
+                if (cfg.away.primary_color) root.style.setProperty("--away-primary", cfg.away.primary_color);
+                if (cfg.away.name) document.getElementById("awayTitle").textContent = cfg.away.name + " PENALTIES";
+                if (cfg.away.logo) document.getElementById("aPenLogo").src = normLogo(cfg.away.logo);
+            }
+        }
+
+        fetch("/api/teams").then(r => r.json()).then(applyTeams).catch(() => {});
         const ws = new SlapSocket();
-        ws.on("penalties", updatePenalties);
-        ws.on("add_penalty", d => {
-            const t = d.team || "home";
-            penalties[t].push({ number: d.number || "00", name: d.name || "PENALTY", timeRemaining: d.duration || 120 });
-            render(t);
+        ws.on("teams_update", applyTeams);
+        ws.on("roster_update", r => { if (r) rosterData = r; update(); });
+        ws.on("penalties", d => {
+            state.home = d.home || [];
+            state.away = d.away || [];
+            update();
+        });
+        ws.on("state_update", snap => {
+            const g = snap.game || snap;
+            state.home = (g.home_penalty_details || []).map(x => ({ number: x.player, seconds: x.seconds }));
+            state.away = (g.away_penalty_details || []).map(x => ({ number: x.player, seconds: x.seconds }));
+            update();
         });
     </script>
 </body>

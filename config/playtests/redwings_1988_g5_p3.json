@@ -1,0 +1,89 @@
+{
+  "id": "redwings_1988_g5_p3",
+  "title": "1988 Red Wings vs Blues (Game 5, 3rd Period)",
+  "subtitle": "April 27, 1988 - Joe Louis Arena - Norris Division Finals Clincher (WKBD TV-50)",
+  "archive_url": "https://archive.org/details/DetroitRedWingsVs.St.LouisBluesNorrisDivisionFinalsGame4042588pt.3",
+  "video_url": "https://archive.org/download/DetroitRedWingsVs.St.LouisBluesNorrisDivisionFinalsGame4042588pt.3/Detroit%20Red%20Wings%20vs.%20St.%20Louis%20Blues-%20Norris%20Division%20Finals%2C%20Game%204%20%28042588%29%20%28pt.%203%29.mp4",
+  "default_start_sec": 85.0,
+  "teams": {
+    "home": {
+      "name": "DETROIT RED WINGS",
+      "short_name": "DET",
+      "logo": "/logos/home.svg",
+      "primary_color": "#ce1126",
+      "secondary_color": "#7f0a17"
+    },
+    "away": {
+      "name": "ST. LOUIS BLUES",
+      "short_name": "STL",
+      "logo": "/logos/away.svg",
+      "primary_color": "#002f87",
+      "secondary_color": "#001b52"
+    }
+  },
+  "roster": {
+    "home": {
+      "players": [
+        { "number": "2", "name": "RICK ZOMBO", "position": "D", "goals": 0, "assists": 1 },
+        { "number": "9", "name": "JOHN CHABOT", "position": "F", "goals": 1, "assists": 0 },
+        { "number": "10", "name": "GERARD GALLANT", "position": "F", "goals": 0, "assists": 0 },
+        { "number": "11", "name": "SHAWN BURR", "position": "F", "goals": 0, "assists": 0 },
+        { "number": "19", "name": "STEVE YZERMAN", "position": "F", "goals": 0, "assists": 0 },
+        { "number": "20", "name": "TIM HIGGINS", "position": "F", "goals": 1, "assists": 0 },
+        { "number": "24", "name": "BOB PROBERT", "position": "F", "goals": 1, "assists": 1 },
+        { "number": "31", "name": "GREG STEFAN", "position": "G", "goals": 0, "assists": 0 }
+      ]
+    },
+    "away": {
+      "players": [
+        { "number": "9", "name": "DOUG GILMOUR", "position": "F", "goals": 0, "assists": 1 },
+        { "number": "15", "name": "STEVE BOZEK", "position": "F", "goals": 1, "assists": 0 },
+        { "number": "16", "name": "BRETT HULL", "position": "F", "goals": 0, "assists": 0 },
+        { "number": "22", "name": "RICK MEAGHER", "position": "F", "goals": 0, "assists": 1 },
+        { "number": "24", "name": "BERNIE FEDERKO", "position": "F", "goals": 0, "assists": 0 },
+        { "number": "31", "name": "GREG MILLEN", "position": "G", "goals": 0, "assists": 0 }
+      ]
+    }
+  },
+  "anchors": [
+    { "video_sec": 0.0, "period": "3", "clock_sec": 1200.0, "running": false, "home": 2, "away": 2, "home_sog": 17, "away_sog": 11, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 88.0, "period": "3", "clock_sec": 1200.0, "running": true, "home": 2, "away": 2, "home_sog": 17, "away_sog": 11, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 376.0, "period": "3", "clock_sec": 1050.0, "running": true, "home": 2, "away": 2, "home_sog": 20, "away_sog": 12, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 559.0, "period": "3", "clock_sec": 952.0, "running": false, "home": 2, "away": 3, "home_sog": 21, "away_sog": 13, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 610.0, "period": "3", "clock_sec": 952.0, "running": true, "home": 2, "away": 3, "home_sog": 21, "away_sog": 13, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 733.0, "period": "3", "clock_sec": 870.0, "running": true, "home": 2, "away": 3, "home_sog": 22, "away_sog": 13, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 748.0, "period": "3", "clock_sec": 822.0, "running": false, "home": 3, "away": 3, "home_sog": 23, "away_sog": 13, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 858.0, "period": "3", "clock_sec": 822.0, "running": true, "home": 3, "away": 3, "home_sog": 23, "away_sog": 13, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 1235.0, "period": "3", "clock_sec": 600.0, "running": true, "home": 3, "away": 3, "home_sog": 24, "away_sog": 13, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 1298.0, "period": "3", "clock_sec": 555.0, "running": true, "home": 3, "away": 3, "home_sog": 25, "away_sog": 13, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 1396.0, "period": "3", "clock_sec": 510.0, "running": true, "home": 3, "away": 3, "home_sog": 26, "away_sog": 14, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 1671.0, "period": "3", "clock_sec": 306.0, "running": false, "home": 3, "away": 3, "home_sog": 28, "away_sog": 15, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 1747.0, "period": "3", "clock_sec": 306.0, "running": true, "home": 3, "away": 3, "home_sog": 28, "away_sog": 15, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 2061.0, "period": "3", "clock_sec": 175.0, "running": true, "home": 3, "away": 3, "home_sog": 29, "away_sog": 15, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 2090.0, "period": "3", "clock_sec": 145.0, "running": false, "home": 4, "away": 3, "home_sog": 30, "away_sog": 15, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 2165.0, "period": "3", "clock_sec": 145.0, "running": true, "home": 4, "away": 3, "home_sog": 30, "away_sog": 15, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 2240.0, "period": "3", "clock_sec": 90.0, "running": true, "home": 4, "away": 3, "home_sog": 31, "away_sog": 16, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 2268.0, "period": "3", "clock_sec": 59.0, "running": true, "home": 4, "away": 3, "home_sog": 31, "away_sog": 16, "home_penalties": [], "away_penalties": [] },
+    { "video_sec": 2324.0, "period": "3", "clock_sec": 0.0, "running": false, "home": 4, "away": 3, "home_sog": 31, "away_sog": 16, "home_penalties": [], "away_penalties": [] }
+  ],
+  "chapters": [
+    { "label": "3rd Period Intro", "video_sec": 52.0 },
+    { "label": "Puck Drop (2-2)", "video_sec": 85.0 },
+    { "label": "Blues 3-2 (Bozek)", "video_sec": 552.0 },
+    { "label": "Red Wings 3-3 (Chabot)", "video_sec": 741.0 },
+    { "label": "5:06 TV Break", "video_sec": 1666.0 },
+    { "label": "Game Winner 4-3 (Higgins)", "video_sec": 2083.0 },
+    { "label": "Final Minute", "video_sec": 2264.0 }
+  ],
+  "events": [
+    { "video_sec": 52.0, "kind": "intro", "label": "3rd Period Matchup Card", "venue": "JOE LOUIS ARENA - GAME 5 CLINCHER", "duration": 7000 },
+    { "video_sec": 559.0, "kind": "goal", "label": "STL Goal - #15 Steve Bozek (15:52)", "team": "away", "number": "15", "name": "STEVE BOZEK", "assists": ["#9 GILMOUR", "#22 MEAGHER"], "period": "3", "time": "15:52", "duration": 5500 },
+    { "video_sec": 574.0, "kind": "replay", "label": "Instant Replay - Bozek Goal", "text": "INSTANT REPLAY", "duration": 14000 },
+    { "video_sec": 748.0, "kind": "goal", "label": "DET Goal - #9 John Chabot (13:42)", "team": "home", "number": "9", "name": "JOHN CHABOT", "assists": ["#24 PROBERT", "#2 ZOMBO"], "period": "3", "time": "13:42", "duration": 5500 },
+    { "video_sec": 776.0, "kind": "replay", "label": "Instant Replay - Chabot Goal", "text": "INSTANT REPLAY", "duration": 14000 },
+    { "video_sec": 2090.0, "kind": "goal", "label": "DET Game Winner - #20 Tim Higgins (2:25)", "team": "home", "number": "20", "name": "TIM HIGGINS", "assists": [], "period": "3", "time": "2:25", "duration": 6500 },
+    { "video_sec": 2129.0, "kind": "replay", "label": "Instant Replay - Higgins Winner", "text": "GAME WINNING GOAL REPLAY", "duration": 16000 },
+    { "video_sec": 2324.0, "kind": "period_summary", "label": "Final Horn & Series Clincher Summary (4-3)", "duration": 9000 },
+    { "video_sec": 2334.0, "kind": "stars", "label": "Three Stars of the Game", "stars": [{ "number": "20", "name": "TIM HIGGINS", "stats": "1G (GWG)" }, { "number": "24", "name": "BOB PROBERT", "stats": "1G, 1A" }, { "number": "9", "name": "JOHN CHABOT", "stats": "1G" }], "duration": 10000 }
+  ]
+}

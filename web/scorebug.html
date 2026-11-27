@@ -2,310 +2,220 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SLAP Live Scorebug</title>
+    <title>SLAP Liquid Glass Scorebug</title>
+    <script src="/js/slap-ws.js"></script>
     <style>
         :root {
             --home-primary: #1d6ce0;
             --home-secondary: #0f3f8f;
             --away-primary: #dc2626;
             --away-secondary: #8b1414;
-            --gold: #fbbf24;
+            --pp-primary: #f59e0b;
+            --pp-secondary: #b45309;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         html, body {
-            width: 100%;
-            height: 100%;
             background: transparent;
+            font-family: 'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             overflow: hidden;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             -webkit-font-smoothing: antialiased;
         }
-        .stage {
-            width: 100%;
-            height: 100%;
-            padding: 18px 22px;
-            display: flex;
-            align-items: flex-start;
-            justify-content: flex-start;
-        }
         .bug-wrap {
+            position: fixed;
+            top: 24px;
+            left: 28px;
             display: inline-flex;
             flex-direction: column;
-            transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+            gap: 8px;
+            transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
         }
-        .bug-wrap.hidden {
-            opacity: 0;
-            transform: translateY(-12px);
-            pointer-events: none;
-        }
+        .bug-wrap.hidden { opacity: 0; transform: translateY(-28px); pointer-events: none; }
+
         .scorebug-bar {
             display: flex;
             align-items: stretch;
-            height: 54px;
-            border-radius: 11px;
+            height: 58px;
+            border-radius: 16px;
             overflow: hidden;
-            background: #0a0e19;
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+            background: linear-gradient(160deg, rgba(255, 255, 255, 0.24), rgba(10, 26, 52, 0.84) 48%, rgba(4, 12, 26, 0.94));
+            backdrop-filter: blur(22px) saturate(180%);
+            border: 1.5px solid rgba(255, 255, 255, 0.38);
+            box-shadow: 0 16px 40px rgba(0, 8, 22, 0.65), inset 0 1.5px 0 rgba(255, 255, 255, 0.62);
             text-transform: uppercase;
             color: #f8fafc;
             position: relative;
         }
-        /* Metallic broadcast specular sweep */
+        .scorebug-bar::before {
+            content: "";
+            position: absolute;
+            left: 8px; right: 8px; top: 0; height: 44%;
+            background: linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 100%);
+            border-radius: 12px 12px 50% 50%;
+            pointer-events: none;
+            z-index: 4;
+        }
         .scorebug-bar::after {
             content: '';
             position: absolute;
-            top: 0; left: 0; width: 32%; height: 100%;
-            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.11), transparent);
-            transform: translateX(-140%) skewX(-22deg);
-            animation: sheen 5.5s ease-in-out infinite;
+            top: 0; left: 0; width: 30%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+            transform: translateX(-150%) skewX(-22deg);
+            animation: sheen 5.2s ease-in-out infinite;
             pointer-events: none;
+            z-index: 5;
         }
         @keyframes sheen {
             0%, 60% { transform: translateX(-160%) skewX(-22deg); }
-            100% { transform: translateX(380%) skewX(-22deg); }
+            100% { transform: translateX(400%) skewX(-22deg); }
         }
-        .cell {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 800;
-            letter-spacing: 0.04em;
-            position: relative;
-        }
+        .cell { display: flex; align-items: center; justify-content: center; font-weight: 900; letter-spacing: 0.04em; position: relative; }
         .period-cell {
-            min-width: 62px;
-            padding: 0 13px;
-            background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
-            font-size: 15px;
-            color: #38bdf8;
-            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            min-width: 64px; padding: 0 14px;
+            background: linear-gradient(180deg, rgba(125,211,252,0.22), rgba(7,22,44,0.86));
+            font-size: 15px; color: #7dd3fc;
+            border-right: 1px solid rgba(255, 255, 255, 0.16);
         }
-        .period-cell.overtime { color: #fb923c; }
+        .period-cell.overtime { color: #fde047; }
         .clock-cell {
-            min-width: 96px;
-            padding: 0 16px;
-            background: #060911;
-            font-size: 22px;
-            font-variant-numeric: tabular-nums;
-            border-right: 1px solid rgba(255, 255, 255, 0.12);
+            min-width: 98px; padding: 0 16px;
+            background: rgba(3, 10, 22, 0.65);
+            font-size: 23px; font-variant-numeric: tabular-nums;
+            border-right: 1px solid rgba(255, 255, 255, 0.16);
         }
-        .clock-cell.low-time {
-            color: #f87171;
-            animation: lowPulse 0.8s ease-in-out infinite;
-        }
+        .clock-cell.low-time { color: #fda4af; animation: lowPulse 0.8s ease-in-out infinite; }
         @keyframes lowPulse {
-            0%, 100% { text-shadow: 0 0 8px rgba(248, 113, 113, 0.35); }
-            50% { text-shadow: 0 0 18px rgba(248, 113, 113, 0.9); }
+            0%, 100% { text-shadow: 0 0 8px rgba(251, 113, 133, 0.45); }
+            50% { text-shadow: 0 0 22px rgba(251, 113, 133, 0.95); }
         }
-        .team-block {
-            display: flex;
-            align-items: stretch;
-        }
+        .team-block { display: flex; align-items: stretch; }
         .team-logo-box {
-            width: 42px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: rgba(15, 23, 42, 0.96);
-            border-right: 1px solid rgba(255, 255, 255, 0.08);
-            padding: 5px;
+            width: 46px;
+            display: flex; align-items: center; justify-content: center;
+            padding: 6px;
+            border-right: 1px solid rgba(255, 255, 255, 0.16);
         }
-        .team-logo-box img {
-            max-width: 30px;
-            max-height: 36px;
-            object-fit: contain;
+        .team-logo-box.home { background: linear-gradient(180deg, color-mix(in srgb, var(--home-primary) 50%, rgba(255,255,255,0.2)), var(--home-secondary)); }
+        .team-logo-box.away { background: linear-gradient(180deg, color-mix(in srgb, var(--away-primary) 50%, rgba(255,255,255,0.2)), var(--away-secondary)); }
+        .team-logo-box img { max-width: 31px; max-height: 36px; object-fit: contain; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.45)); }
+        .team-badge { min-width: 108px; padding: 0 14px; font-size: 15px; font-weight: 900; letter-spacing: 0.06em; white-space: nowrap; }
+        .team-badge.home { background: linear-gradient(180deg, color-mix(in srgb, var(--home-primary) 72%, white) 0%, var(--home-primary) 48%, var(--home-secondary) 100%); }
+        .team-badge.away { background: linear-gradient(180deg, color-mix(in srgb, var(--away-primary) 72%, white) 0%, var(--away-primary) 48%, var(--away-secondary) 100%); }
+
+        .score-box {
+            min-width: 54px; padding: 0 12px; font-size: 27px; font-weight: 900;
+            color: #fff; font-variant-numeric: tabular-nums;
+            border-left: 1px solid rgba(255, 255, 255, 0.25);
+            border-right: 1px solid rgba(255, 255, 255, 0.25);
+            text-shadow: 0 2px 10px rgba(0,0,0,0.45);
         }
-        .team-badge {
-            min-width: 112px;
-            padding: 0 14px;
-            font-size: 15px;
-            font-weight: 800;
-            letter-spacing: 0.05em;
-            white-space: nowrap;
+        .score-box.home-s { background: linear-gradient(180deg, color-mix(in srgb, var(--home-primary) 45%, rgba(255,255,255,0.22)), color-mix(in srgb, var(--home-secondary) 85%, #020814)); }
+        .score-box.away-s { background: linear-gradient(180deg, color-mix(in srgb, var(--away-primary) 45%, rgba(255,255,255,0.22)), color-mix(in srgb, var(--away-secondary) 85%, #020814)); }
+
+        @keyframes goalFlipHome {
+            0% { transform: scale(1); filter: brightness(1); }
+            45% { transform: scale(1.22); filter: brightness(1.8); }
+            100% { transform: scale(1); filter: brightness(1); }
         }
-        .team-badge.home {
-            background: linear-gradient(135deg, var(--home-primary), var(--home-secondary));
-        }
-        .team-badge.away {
-            background: linear-gradient(135deg, var(--away-primary), var(--away-secondary));
-        }
-        .team-score {
-            min-width: 58px;
-            padding: 0 14px;
-            background: #0a0f1c;
-            font-size: 26px;
-            font-weight: 900;
-            font-variant-numeric: tabular-nums;
-            transition: background-color 0.25s ease;
-        }
-        .team-score.home { border-right: 1px solid rgba(255, 255, 255, 0.08); }
-        .team-score.away { border-left: 1px solid rgba(255, 255, 255, 0.08); }
-        .team-score.goal-flash {
-            background: linear-gradient(180deg, #fde047, #f59e0b);
-            color: #090d16;
-            animation: goalFlip 0.65s cubic-bezier(0.22, 1, 0.36, 1) 3;
-        }
-        @keyframes goalFlip {
-            0% { transform: perspective(300px) rotateX(0deg) scale(1); }
-            45% { transform: perspective(300px) rotateX(22deg) scale(1.16); }
-            100% { transform: perspective(300px) rotateX(0deg) scale(1); }
-        }
-        .divider {
-            width: 2px;
-            background: rgba(255, 255, 255, 0.16);
-        }
+        .score-box.goal-flash { animation: goalFlipHome 0.7s ease-in-out 2; }
+
         .sog-cell {
-            display: none;
-            align-items: center;
-            gap: 8px;
-            padding: 0 14px;
-            background: #0f1626;
-            border-left: 1px solid rgba(255, 255, 255, 0.12);
-            font-size: 11px;
-            font-weight: 800;
-            color: #94a3b8;
+            display: none; padding: 0 15px; gap: 7px;
+            background: rgba(5, 16, 34, 0.78);
+            border-left: 1px solid rgba(255, 255, 255, 0.14);
+            font-size: 12px; font-weight: 800; color: #bae6fd;
             font-variant-numeric: tabular-nums;
         }
         .sog-cell.visible { display: flex; }
-        .sog-cell strong { color: #f1f5f9; font-size: 14px; }
+        .sog-cell .val { font-size: 15px; font-weight: 900; color: #ffffff; }
 
-        /* Kinetic Power Play Tray */
-        .sub-row {
-            display: flex;
-            gap: 8px;
-            margin-top: 5px;
-            padding-left: 158px;
-        }
+        .pp-tray { display: flex; align-items: center; gap: 8px; padding-left: 156px; }
         .pp-pill {
-            display: none;
-            align-items: center;
-            gap: 8px;
-            padding: 4px 13px;
-            border-radius: 7px;
-            background: linear-gradient(135deg, #fbbf24, #d97706);
-            color: #090d16;
-            font-size: 12px;
-            font-weight: 900;
-            letter-spacing: 0.05em;
-            text-transform: uppercase;
+            display: none; align-items: center; gap: 9px;
+            height: 30px; padding: 0 14px; border-radius: 999px;
+            background: linear-gradient(180deg, color-mix(in srgb, var(--pp-primary) 72%, white) 0%, var(--pp-primary) 50%, var(--pp-secondary) 100%);
+            border: 1.5px solid rgba(255, 255, 255, 0.55);
+            color: #ffffff; font-size: 12px; font-weight: 900; letter-spacing: 0.08em;
+            box-shadow: 0 8px 22px color-mix(in srgb, var(--pp-primary) 55%, transparent), inset 0 1px 0 rgba(255,255,255,0.65);
+            animation: ppSlideDown 0.3s cubic-bezier(0.22, 1, 0.36, 1);
             font-variant-numeric: tabular-nums;
-            box-shadow: 0 8px 20px rgba(245, 158, 11, 0.38);
-            animation: ppIn 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-        }
-        @keyframes ppIn {
-            from { opacity: 0; transform: translateY(-8px); }
-            to { opacity: 1; transform: translateY(0); }
         }
         .pp-pill.active { display: inline-flex; }
         .pp-pill.even-strength {
-            background: linear-gradient(135deg, #334155, #1e293b);
-            color: #e2e8f0;
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+            background: linear-gradient(180deg, rgba(125,211,252,0.55), rgba(14,165,233,0.85), rgba(3,105,161,0.95));
         }
-        .pp-jersey {
-            background: rgba(0, 0, 0, 0.18);
-            padding: 1px 6px;
-            border-radius: 4px;
-            font-size: 11px;
+        .pp-jersey { background: rgba(0, 0, 0, 0.28); padding: 2px 7px; border-radius: 999px; font-size: 11px; }
+        @keyframes ppSlideDown {
+            0% { opacity: 0; transform: translateY(-10px) scale(0.95); }
+            100% { opacity: 1; transform: translateY(0) scale(1); }
         }
     </style>
 </head>
 <body>
-    <div class="stage">
-        <div class="bug-wrap" id="bugWrap">
-            <div class="scorebug-bar">
-                <div class="cell period-cell" id="period">1ST</div>
-                <div class="cell clock-cell" id="clock">20:00</div>
-
-                <div class="team-block">
-                    <div class="team-logo-box"><img id="homeLogoImg" src="/logos/home.svg" alt=""></div>
-                    <div class="cell team-badge home" id="homeName">HOME</div>
-                    <div class="cell team-score home" id="homeScore">0</div>
-                </div>
-
-                <div class="divider"></div>
-
-                <div class="team-block">
-                    <div class="cell team-score away" id="awayScore">0</div>
-                    <div class="cell team-badge away" id="awayName">AWAY</div>
-                    <div class="team-logo-box"><img id="awayLogoImg" src="/logos/away.svg" alt=""></div>
-                </div>
-
-                <div class="sog-cell" id="sogCell">
-                    <span>SOG</span>
-                    <strong><span id="homeShots">0</span>-<span id="awayShots">0</span></strong>
-                </div>
+    <div class="bug-wrap" id="bugWrap">
+        <div class="scorebug-bar">
+            <div class="cell period-cell" id="period">1ST</div>
+            <div class="cell clock-cell" id="clock">20:00</div>
+            <div class="team-block">
+                <div class="team-logo-box home"><img id="homeLogoImg" src="/logos/home.svg" alt=""></div>
+                <div class="cell team-badge home" id="homeName">HOM</div>
+                <div class="cell score-box home-s" id="homeScore">0</div>
             </div>
-
-            <div class="sub-row">
-                <div class="pp-pill" id="ppPill">
-                    <span id="ppLabel">PP</span>
-                    <span id="ppTime">2:00</span>
-                    <span class="pp-jersey" id="ppJersey" style="display:none;"></span>
-                </div>
+            <div class="team-block">
+                <div class="cell score-box away-s" id="awayScore">0</div>
+                <div class="cell team-badge away" id="awayName">AWY</div>
+                <div class="team-logo-box away"><img id="awayLogoImg" src="/logos/away.svg" alt=""></div>
+            </div>
+            <div class="cell sog-cell" id="sogCell">
+                <span>SOG</span>
+                <span class="val" id="homeShots">0</span>-<span class="val" id="awayShots">0</span>
+            </div>
+        </div>
+        <div class="pp-tray">
+            <div class="pp-pill" id="ppPill">
+                <span id="ppLabel">PP</span>
+                <span id="ppTime">2:00</span>
+                <span class="pp-jersey" id="ppJersey" style="display:none;"></span>
             </div>
         </div>
     </div>
 
-    <script src="/js/slap-ws.js"></script>
     <script>
         let currentState = { home: 0, away: 0 };
-
-        function formatPeriod(p) {
+        const normLogo = l => !l ? "/logos/home.svg" : (l.startsWith("/") ? l : `/logos/${l}`);
+        const formatPeriod = p => {
             const s = String(p || "1").toUpperCase();
             if (s === "1") return "1ST";
             if (s === "2") return "2ND";
             if (s === "3") return "3RD";
-            if (s === "4" || s === "OT") return "OT";
-            if (s === "SO") return "SO";
             return s;
-        }
-
-        function formatTime(secs) {
-            const s = Math.max(0, parseInt(secs, 10) || 0);
+        };
+        const formatTime = secs => {
+            const s = Math.max(0, Number(secs) || 0);
             return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
-        }
-
+        };
         function flashGoal(el) {
             el.classList.remove("goal-flash");
             void el.offsetWidth;
             el.classList.add("goal-flash");
-            setTimeout(() => el.classList.remove("goal-flash"), 2100);
         }
-
-        const normLogo = l => !l ? "/logos/home.svg" : (l.startsWith("/") ? l : `/logos/${l}`);
-
         function applyTeamConfig(cfg) {
             if (!cfg) return;
             const root = document.documentElement;
             if (cfg.home) {
                 if (cfg.home.primary_color) root.style.setProperty("--home-primary", cfg.home.primary_color);
                 if (cfg.home.secondary_color) root.style.setProperty("--home-secondary", cfg.home.secondary_color);
-                if (cfg.home.short_name || cfg.home.name) {
-                    document.getElementById("homeName").textContent = cfg.home.short_name || cfg.home.name;
-                }
-                if (cfg.home.logo) {
-                    document.getElementById("homeLogoImg").src = normLogo(cfg.home.logo);
-                }
+                if (cfg.home.short_name || cfg.home.name) document.getElementById("homeName").textContent = cfg.home.short_name || cfg.home.name;
+                if (cfg.home.logo) document.getElementById("homeLogoImg").src = normLogo(cfg.home.logo);
             }
             if (cfg.away) {
                 if (cfg.away.primary_color) root.style.setProperty("--away-primary", cfg.away.primary_color);
                 if (cfg.away.secondary_color) root.style.setProperty("--away-secondary", cfg.away.secondary_color);
-                if (cfg.away.short_name || cfg.away.name) {
-                    document.getElementById("awayName").textContent = cfg.away.short_name || cfg.away.name;
-                }
-                if (cfg.away.logo) {
-                    document.getElementById("awayLogoImg").src = normLogo(cfg.away.logo);
-                }
+                if (cfg.away.short_name || cfg.away.name) document.getElementById("awayName").textContent = cfg.away.short_name || cfg.away.name;
+                if (cfg.away.logo) document.getElementById("awayLogoImg").src = normLogo(cfg.away.logo);
             }
         }
-
         function updateDisplay(data, bugVisible = true) {
             document.getElementById("bugWrap").classList.toggle("hidden", bugVisible === false);
-
             const homeEl = document.getElementById("homeScore");
             const awayEl = document.getElementById("awayScore");
             const newH = Number(data.home ?? 0);
@@ -338,15 +248,18 @@
             const hDet = (data.home_penalty_details || []).filter(d => (d.seconds || 0) > 0);
             const aDet = (data.away_penalty_details || []).filter(d => (d.seconds || 0) > 0);
 
+            const root = document.documentElement;
+            const cs = getComputedStyle(root);
             const ppPill = document.getElementById("ppPill");
             const ppLabel = document.getElementById("ppLabel");
             const ppTime = document.getElementById("ppTime");
             const ppJersey = document.getElementById("ppJersey");
-
             const hSk = Math.max(3, 5 - hPens.length);
             const aSk = Math.max(3, 5 - aPens.length);
 
             if (aPens.length > hPens.length && aPens.length > 0) {
+                root.style.setProperty("--pp-primary", cs.getPropertyValue("--home-primary"));
+                root.style.setProperty("--pp-secondary", cs.getPropertyValue("--home-secondary"));
                 const hName = document.getElementById("homeName").textContent;
                 ppPill.className = "pp-pill active";
                 ppLabel.textContent = `${hName} PP ${hSk}v${aSk}`;
@@ -355,6 +268,8 @@
                 ppJersey.textContent = nums.map(n => `#${n}`).join(" ");
                 ppJersey.style.display = nums.length ? "inline-block" : "none";
             } else if (hPens.length > aPens.length && hPens.length > 0) {
+                root.style.setProperty("--pp-primary", cs.getPropertyValue("--away-primary"));
+                root.style.setProperty("--pp-secondary", cs.getPropertyValue("--away-secondary"));
                 const aName = document.getElementById("awayName").textContent;
                 ppPill.className = "pp-pill active";
                 ppLabel.textContent = `${aName} PP ${aSk}v${hSk}`;
@@ -372,21 +287,10 @@
             }
         }
 
-        window.updateFromParent = (data, bugVisible = true) => updateDisplay(data, bugVisible);
-        window.addEventListener("message", (e) => {
-            if (e.data && e.data.type === "team_config") applyTeamConfig(e.data.data);
-        });
-
         fetch("/api/teams").then(r => r.json()).then(applyTeamConfig).catch(() => {});
-        fetch("/api/state").then(r => r.json()).then(s => {
-            if (s && s.game) updateDisplay(s.game, s.bug_visible);
-        }).catch(() => {});
-
         const ws = new SlapSocket();
-        ws.on("state_update", (st) => {
-            if (st && st.game) updateDisplay(st.game, st.bug_visible);
-        });
         ws.on("teams_update", applyTeamConfig);
+        ws.on("state_update", snap => updateDisplay(snap.game || snap, snap.bug_visible !== false));
     </script>
 </body>
 </html>

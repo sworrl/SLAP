@@ -6,50 +6,67 @@
     <link rel="stylesheet" href="/css/overlays.css">
     <script src="/js/slap-ws.js"></script>
     <style>
-        .stars-list { display: flex; flex-direction: column; gap: 12px; }
+        .stars-list { display: flex; flex-direction: column; gap: 12px; position: relative; z-index: 2; }
         .star-row {
-            display: grid;
-            grid-template-columns: 84px 64px 1fr auto;
-            align-items: center;
-            gap: 14px;
-            padding: 12px 18px;
-            border-radius: 10px;
-            background: rgba(255, 255, 255, 0.05);
-            border-left: 4px solid var(--gold);
+            display: grid; grid-template-columns: 88px 64px 1fr auto; align-items: center; gap: 14px;
+            padding: 13px 18px; border-radius: 13px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-left: 5px solid var(--home-primary);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.42);
         }
-        .star-rank { font-size: 0.78rem; font-weight: 900; color: var(--gold); letter-spacing: 0.1em; text-transform: uppercase; }
-        .star-num { font-size: 1.5rem; font-weight: 900; color: #f8fafc; font-variant-numeric: tabular-nums; }
-        .star-name { font-size: 1.2rem; font-weight: 800; text-transform: uppercase; }
-        .star-stats { font-size: 0.9rem; font-weight: 700; color: #94a3b8; font-variant-numeric: tabular-nums; }
+        .star-row.away { border-left-color: var(--away-primary); }
+        .star-rank { font-size: 0.78rem; font-weight: 900; color: #fde047; letter-spacing: 0.1em; text-transform: uppercase; }
+        .star-num { font-size: 1.5rem; font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; }
+        .star-name { font-size: 1.2rem; font-weight: 900; text-transform: uppercase; }
+        .star-stats { font-size: 0.9rem; font-weight: 800; color: #bae6fd; font-variant-numeric: tabular-nums; }
     </style>
 </head>
 <body>
     <div class="overlay-canvas">
         <div class="bc-card center-card" id="starsCard">
             <div class="center-title">THREE STARS OF THE GAME</div>
-            <div class="stars-list" id="starsList">
-                <div class="star-row"><span class="star-rank">1ST STAR</span><span class="star-num">#00</span><span class="star-name">PLAYER ONE</span><span class="star-stats">0G, 0A</span></div>
-                <div class="star-row"><span class="star-rank">2ND STAR</span><span class="star-num">#00</span><span class="star-name">PLAYER TWO</span><span class="star-stats">0G, 0A</span></div>
-                <div class="star-row"><span class="star-rank">3RD STAR</span><span class="star-num">#00</span><span class="star-name">PLAYER THREE</span><span class="star-stats">0G, 0A</span></div>
-            </div>
+            <div class="stars-list" id="starsList"></div>
         </div>
     </div>
     <script>
         const card = document.getElementById("starsCard");
         const list = document.getElementById("starsList");
         const ranks = ["1ST STAR", "2ND STAR", "3RD STAR"];
+        let roster = { home: { players: [] }, away: { players: [] } };
         let hideTimer = null;
 
+        function applyTeams(cfg) {
+            if (!cfg) return;
+            const root = document.documentElement;
+            if (cfg.home?.primary_color) root.style.setProperty("--home-primary", cfg.home.primary_color);
+            if (cfg.away?.primary_color) root.style.setProperty("--away-primary", cfg.away.primary_color);
+        }
+        fetch("/api/teams").then(r => r.json()).then(applyTeams).catch(() => {});
         const ws = new SlapSocket();
-        ws.on("three_stars", (d) => {
+        ws.on("teams_update", applyTeams);
+        ws.on("roster_update", r => { if (r) roster = r; });
+        ws.on("three_stars", d => {
             if (hideTimer) clearTimeout(hideTimer);
-            const stars = Array.isArray(d.stars) && d.stars.length ? d.stars : [
-                { number: "19", name: "HOME FORWARD", stats: "2G, 1A" },
-                { number: "31", name: "STARTING GOALIE", stats: "29 SAVES" },
-                { number: "77", name: "DEFENSEMAN", stats: "1G, 1A" }
-            ];
+            let stars = Array.isArray(d.stars) && d.stars.length ? d.stars : [];
+            if (!stars.length) {
+                const combined = [
+                    ...(roster.home?.players || []).map(p => ({ ...p, team: "home" })),
+                    ...(roster.away?.players || []).map(p => ({ ...p, team: "away" })),
+                ].sort((a, b) => (b.goals + b.assists) - (a.goals + a.assists));
+                stars = combined.slice(0, 3).map(p => ({
+                    team: p.team, number: p.number, name: p.name, stats: `${p.goals}G, ${p.assists}A`
+                }));
+            }
+            if (!stars.length) {
+                stars = [
+                    { number: "19", name: "HOME FORWARD", stats: "2G, 1A", team: "home" },
+                    { number: "31", name: "STARTING GOALIE", stats: "29 SAVES", team: "home" },
+                    { number: "77", name: "DEFENSEMAN", stats: "1G, 1A", team: "away" }
+                ];
+            }
             list.innerHTML = stars.slice(0, 3).map((s, idx) => `
-                <div class="star-row">
+                <div class="star-row ${s.team === "away" ? "away" : "home"}">
                     <span class="star-rank">${ranks[idx] || `#${idx + 1}`}</span>
                     <span class="star-num">#${String(s.number || "00")}</span>
                     <span class="star-name">${String(s.name || "PLAYER").replace(/[<>&]/g, "")}</span>

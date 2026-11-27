@@ -6,15 +6,8 @@
     <link rel="stylesheet" href="/css/overlays.css">
     <script src="/js/slap-ws.js"></script>
     <style>
-        .ticker-scroll {
-            display: inline-block;
-            padding-left: 100%;
-            animation: tickerMove 20s linear infinite;
-        }
-        @keyframes tickerMove {
-            0% { transform: translateX(0); }
-            100% { transform: translateX(-100%); }
-        }
+        .ticker-scroll { display: inline-block; padding-left: 100%; animation: tickerMove 20s linear infinite; }
+        @keyframes tickerMove { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
     </style>
 </head>
 <body>
@@ -28,15 +21,17 @@
     </div>
     <script>
         const bar = document.getElementById("tickerBar");
+        function applyTeams(t) {
+            if (t?.home?.primary_color) document.documentElement.style.setProperty("--home-primary", t.home.primary_color);
+            if (t?.home?.secondary_color) document.documentElement.style.setProperty("--home-secondary", t.home.secondary_color);
+        }
+        fetch("/api/teams").then(r => r.json()).then(applyTeams).catch(() => {});
         const ws = new SlapSocket();
-
-        ws.on("ticker", (d) => {
+        ws.on("teams_update", applyTeams);
+        ws.on("ticker", d => {
             if (d && d.tag) document.getElementById("tickerTag").textContent = d.tag;
-            if (d && Array.isArray(d.items)) {
-                document.getElementById("tickerText").textContent = d.items.join("   |   ");
-            } else if (d && d.text) {
-                document.getElementById("tickerText").textContent = d.text;
-            }
+            if (d && Array.isArray(d.items)) document.getElementById("tickerText").textContent = d.items.join("   |   ");
+            else if (d && d.text) document.getElementById("tickerText").textContent = d.text;
             bar.classList.add("active");
         });
         ws.on("hide_ticker", () => bar.classList.remove("active"));

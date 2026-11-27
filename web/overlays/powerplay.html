@@ -9,23 +9,38 @@
 <body>
     <div class="overlay-canvas">
         <div class="bc-card pp-graphic" id="ppCard">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <img id="ppLogo" src="/logos/home.svg" alt="" style="width:34px;height:34px;object-fit:contain;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.5));">
             <div>
-                <div style="font-size:0.75rem;font-weight:900;letter-spacing:0.12em;">POWER PLAY</div>
+                <div style="font-size:0.74rem;font-weight:900;letter-spacing:0.12em;opacity:0.9;" id="ppTeam">HOME POWER PLAY</div>
                 <div style="font-size:1.35rem;font-weight:900;" id="ppAdvantage">5 ON 4</div>
             </div>
-            <div style="font-size:1.75rem;font-weight:900;font-variant-numeric:tabular-nums;padding-left:10px;border-left:2px solid rgba(0,0,0,0.2);" id="ppTime">2:00</div>
+            <div style="font-size:1.75rem;font-weight:900;font-variant-numeric:tabular-nums;padding-left:12px;border-left:2px solid rgba(255,255,255,0.35);" id="ppTime">2:00</div>
         </div>
     </div>
     <script>
         const card = document.getElementById("ppCard");
+        const normLogo = l => !l ? "/logos/home.svg" : (l.startsWith("/") ? l : `/logos/${l}`);
+        let teamCfg = {};
         let rem = 0, timer = null;
         const fmt = s => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
 
+        function applyTeams(cfg) {
+            teamCfg = cfg || {};
+            const root = document.documentElement;
+            if (cfg.home?.primary_color) root.style.setProperty("--home-primary", cfg.home.primary_color);
+            if (cfg.home?.secondary_color) root.style.setProperty("--home-secondary", cfg.home.secondary_color);
+            if (cfg.away?.primary_color) root.style.setProperty("--away-primary", cfg.away.primary_color);
+            if (cfg.away?.secondary_color) root.style.setProperty("--away-secondary", cfg.away.secondary_color);
+        }
+
         function showPP(data) {
-            card.classList.add("active");
+            const isAway = (data.team || "home").toLowerCase() === "away";
+            const sideCfg = isAway ? (teamCfg.away || {}) : (teamCfg.home || {});
+            card.className = "bc-card pp-graphic active " + (isAway ? "away" : "home");
+            document.getElementById("ppLogo").src = normLogo(data.logo || sideCfg.logo, isAway ? "/logos/away.svg" : "/logos/home.svg");
+            document.getElementById("ppTeam").textContent = `${data.team_name || sideCfg.short_name || sideCfg.name || (isAway ? "AWAY" : "HOME")} POWER PLAY`;
             const hStr = data.homeStrength || 5, aStr = data.awayStrength || 4;
-            document.getElementById("ppAdvantage").textContent = (data.team === "away" ? `${aStr} ON ${hStr}` : `${hStr} ON ${aStr}`);
+            document.getElementById("ppAdvantage").textContent = isAway ? `${aStr} ON ${hStr}` : `${hStr} ON ${aStr}`;
             rem = data.duration || 120;
             document.getElementById("ppTime").textContent = fmt(rem);
             if (timer) clearInterval(timer);
@@ -39,7 +54,9 @@
             if (timer) { clearInterval(timer); timer = null; }
             card.classList.remove("active");
         }
+        fetch("/api/teams").then(r => r.json()).then(applyTeams).catch(() => {});
         const ws = new SlapSocket();
+        ws.on("teams_update", applyTeams);
         ws.on("power_play", showPP);
         ws.on("hide_power_play", hidePP);
     </script>

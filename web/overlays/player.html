@@ -10,6 +10,7 @@
     <div class="overlay-canvas">
         <div class="bc-card lower-third" id="playerCard">
             <div class="lt-accent"></div>
+            <div class="lt-logo"><img id="pLogo" src="/logos/home.svg" alt=""></div>
             <div class="lt-num" id="pNum">#00</div>
             <div class="lt-body">
                 <div class="lt-name" id="pName">PLAYER NAME</div>
@@ -19,17 +20,36 @@
     </div>
     <script>
         const card = document.getElementById("playerCard");
+        const normLogo = l => !l ? "/logos/home.svg" : (l.startsWith("/") ? l : `/logos/${l}`);
+        let teamCfg = {};
         let t = null;
+
+        function applyTeams(cfg) {
+            teamCfg = cfg || {};
+            const root = document.documentElement;
+            if (cfg.home?.primary_color) root.style.setProperty("--home-primary", cfg.home.primary_color);
+            if (cfg.home?.secondary_color) root.style.setProperty("--home-secondary", cfg.home.secondary_color);
+            if (cfg.away?.primary_color) root.style.setProperty("--away-primary", cfg.away.primary_color);
+            if (cfg.away?.secondary_color) root.style.setProperty("--away-secondary", cfg.away.secondary_color);
+        }
+
         function show(d) {
             if (t) clearTimeout(t);
-            card.className = "bc-card lower-third active " + ((d.team || "home") === "away" ? "away" : "home");
+            const isAway = (d.team || "home").toLowerCase() === "away";
+            const sideCfg = isAway ? (teamCfg.away || {}) : (teamCfg.home || {});
+            card.className = "bc-card lower-third active " + (isAway ? "away" : "home");
+            document.getElementById("pLogo").src = normLogo(d.logo || sideCfg.logo);
             document.getElementById("pNum").textContent = "#" + (d.number || "00");
             document.getElementById("pName").textContent = d.name || "PLAYER";
             const g = d.goals || 0, a = d.assists || 0;
-            document.getElementById("pMeta").textContent = `${d.position || "F"} · ${g}G · ${a}A · ${g + a} PTS`;
+            const teamLbl = d.team_name || sideCfg.short_name || sideCfg.name || "";
+            document.getElementById("pMeta").textContent = `${teamLbl ? teamLbl + " · " : ""}${d.position || "F"} · ${g}G · ${a}A · ${g + a} PTS`;
             if (d.duration) t = setTimeout(() => card.classList.remove("active"), d.duration);
         }
+
+        fetch("/api/teams").then(r => r.json()).then(applyTeams).catch(() => {});
         const ws = new SlapSocket();
+        ws.on("teams_update", applyTeams);
         ws.on("show_player", show);
         ws.on("hide_player", () => card.classList.remove("active"));
     </script>

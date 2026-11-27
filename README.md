@@ -2,13 +2,23 @@
 
 It's been a while.. our skills have increased since the old Python/Flask build, so we went ahead and rewrote the whole thing in Rust.
 
-SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controller and drives HTML broadcast graphics over WebSockets, plus optional CasparCG AMCP output. Everything now builds into a single native executable (`slap.exe` on Windows) with a faster parser, an animated WebUI control room, real-time Canvas particle goal fanfare, WebAudio horn synth, raw `.log`/`.bin` capture replay, and a lightweight Windows system tray app mode.
+SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controller and drives HTML broadcast graphics over WebSockets, plus optional CasparCG AMCP output. Everything now builds into a single native executable (`slap.exe` on Windows) with a Liquid Glass / Frutiger Aero WebUI control room, team-colored animations, a reusable SQLite team and player library, an Archive.org historic game video overlay playtest stage, and a Windows system tray app mode.
 
 ## Live Control Room
 
 ![SLAP Live Control Room](docs/screenshots/dashboard-live.png)
 
-The Live Ops tab gives you a preview stage of whatever overlay is on air, live scoreboard telemetry synced from the MP-70 wire, manual score/clock/penalty overrides, serial port & firmware selection, and a capture file replay deck so you can test games off a real scoreboard log without standing at the rink.
+The Live Ops tab gives you a preview stage of whatever overlay is on air, team-colored scoreboard telemetry synced from the MP-70 wire, scorer selection from the loaded roster, manual score/clock/penalty overrides, serial port and firmware selection, and a capture file replay deck.
+
+## Archive.org Video Overlay Playtest
+
+![SLAP Video Overlay Playtest](docs/screenshots/video-playtest.png)
+
+Open the **Video Playtest** tab (or click **Playtest: 1988 Red Wings** on Live Ops) to test all broadcast overlays directly over real Archive.org hockey footage out of the box, including the 1988 Red Wings vs Blues Game 5 third period (`DET 4 - STL 3`) and the 1980 Miracle on Ice (`USA 4 - URS 3`). Selecting a preset loads team colors, crests, and real rosters, provides one-click chapter jumps to key goals and the final minute, and feeds generated 11-byte `C` and 57-byte `H` MP-70 packets through the live parser synced to video playback time.
+
+## Reusable Team and Roster Database
+
+Under **Teams & Database**, saved clubs live in SQLite (`saved_teams` and `saved_players`) so once you enter team names, primary/secondary colors, crests, and player numbers/names, you can drop any team into `Home` or `Away` with one click. Player names and team colors automatically flow into goal splashes, penalty box cards, power-play bars, lower thirds, and three-star graphics.
 
 ## Broadcast Graphics
 
