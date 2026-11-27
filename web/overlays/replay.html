@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLAP Replay Bug</title>
+    <link rel="stylesheet" href="/css/overlays.css">
+    <script src="/js/slap-ws.js"></script>
+</head>
+<body>
+    <div class="overlay-canvas">
+        <div class="bc-card replay-bug" id="replayBug">
+            <span class="rec-dot"></span>
+            <span id="replayLabel">INSTANT REPLAY</span>
+        </div>
+    </div>
+    <script>
+        const bug = document.getElementById("replayBug");
+        const label = document.getElementById("replayLabel");
+        let hideTimer = null;
+        const ws = new SlapSocket();
+
+        ws.on("replay", (d) => {
+            if (hideTimer) clearTimeout(hideTimer);
+            label.textContent = (d && d.text) ? d.text : "INSTANT REPLAY";
+            bug.classList.add("active");
+            if (d && d.duration) hideTimer = setTimeout(() => bug.classList.remove("active"), d.duration);
+        });
+        ws.on("hide_replay", () => bug.classList.remove("active"));
+    </script>
+</body>
+</html>

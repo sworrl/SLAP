@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SLAP Live Scorebug</title>
+    <style>
+        :root {
+            --home-primary: #1d6ce0;
+            --home-secondary: #0f3f8f;
+            --away-primary: #dc2626;
+            --away-secondary: #8b1414;
+            --gold: #fbbf24;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            overflow: hidden;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        .stage {
+            width: 100%;
+            height: 100%;
+            padding: 18px 22px;
+            display: flex;
+            align-items: flex-start;
+            justify-content: flex-start;
+        }
+        .bug-wrap {
+            display: inline-flex;
+            flex-direction: column;
+            transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .bug-wrap.hidden {
+            opacity: 0;
+            transform: translateY(-12px);
+            pointer-events: none;
+        }
+        .scorebug-bar {
+            display: flex;
+            align-items: stretch;
+            height: 54px;
+            border-radius: 11px;
+            overflow: hidden;
+            background: #0a0e19;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+            text-transform: uppercase;
+            color: #f8fafc;
+            position: relative;
+        }
+        /* Metallic broadcast specular sweep */
+        .scorebug-bar::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; width: 32%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.11), transparent);
+            transform: translateX(-140%) skewX(-22deg);
+            animation: sheen 5.5s ease-in-out infinite;
+            pointer-events: none;
+        }
+        @keyframes sheen {
+            0%, 60% { transform: translateX(-160%) skewX(-22deg); }
+            100% { transform: translateX(380%) skewX(-22deg); }
+        }
+        .cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            position: relative;
+        }
+        .period-cell {
+            min-width: 62px;
+            padding: 0 13px;
+            background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+            font-size: 15px;
+            color: #38bdf8;
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .period-cell.overtime { color: #fb923c; }
+        .clock-cell {
+            min-width: 96px;
+            padding: 0 16px;
+            background: #060911;
+            font-size: 22px;
+            font-variant-numeric: tabular-nums;
+            border-right: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        .clock-cell.low-time {
+            color: #f87171;
+            animation: lowPulse 0.8s ease-in-out infinite;
+        }
+        @keyframes lowPulse {
+            0%, 100% { text-shadow: 0 0 8px rgba(248, 113, 113, 0.35); }
+            50% { text-shadow: 0 0 18px rgba(248, 113, 113, 0.9); }
+        }
+        .team-block {
+            display: flex;
+            align-items: stretch;
+        }
+        .team-logo-box {
+            width: 42px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(15, 23, 42, 0.96);
+            border-right: 1px solid rgba(255, 255, 255, 0.08);
+            padding: 5px;
+        }
+        .team-logo-box img {
+            max-width: 30px;
+            max-height: 36px;
+            object-fit: contain;
+        }
+        .team-badge {
+            min-width: 112px;
+            padding: 0 14px;
+            font-size: 15px;
+            font-weight: 800;
+            letter-spacing: 0.05em;
+            white-space: nowrap;
+        }
+        .team-badge.home {
+            background: linear-gradient(135deg, var(--home-primary), var(--home-secondary));
+        }
+        .team-badge.away {
+            background: linear-gradient(135deg, var(--away-primary), var(--away-secondary));
+        }
+        .team-score {
+            min-width: 58px;
+            padding: 0 14px;
+            background: #0a0f1c;
+            font-size: 26px;
+            font-weight: 900;
+            font-variant-numeric: tabular-nums;
+            transition: background-color 0.25s ease;
+        }
+        .team-score.home { border-right: 1px solid rgba(255, 255, 255, 0.08); }
+        .team-score.away { border-left: 1px solid rgba(255, 255, 255, 0.08); }
+        .team-score.goal-flash {
+            background: linear-gradient(180deg, #fde047, #f59e0b);
+            color: #090d16;
+            animation: goalFlip 0.65s cubic-bezier(0.22, 1, 0.36, 1) 3;
+        }
+        @keyframes goalFlip {
+            0% { transform: perspective(300px) rotateX(0deg) scale(1); }
+            45% { transform: perspective(300px) rotateX(22deg) scale(1.16); }
+            100% { transform: perspective(300px) rotateX(0deg) scale(1); }
+        }
+        .divider {
+            width: 2px;
+            background: rgba(255, 255, 255, 0.16);
+        }
+        .sog-cell {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 0 14px;
+            background: #0f1626;
+            border-left: 1px solid rgba(255, 255, 255, 0.12);
+            font-size: 11px;
+            font-weight: 800;
+            color: #94a3b8;
+            font-variant-numeric: tabular-nums;
+        }
+        .sog-cell.visible { display: flex; }
+        .sog-cell strong { color: #f1f5f9; font-size: 14px; }
+
+        /* Kinetic Power Play Tray */
+        .sub-row {
+            display: flex;
+            gap: 8px;
+            margin-top: 5px;
+            padding-left: 158px;
+        }
+        .pp-pill {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 4px 13px;
+            border-radius: 7px;
+            background: linear-gradient(135deg, #fbbf24, #d97706);
+            color: #090d16;
+            font-size: 12px;
+            font-weight: 900;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            font-variant-numeric: tabular-nums;
+            box-shadow: 0 8px 20px rgba(245, 158, 11, 0.38);
+            animation: ppIn 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes ppIn {
+            from { opacity: 0; transform: translateY(-8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .pp-pill.active { display: inline-flex; }
+        .pp-pill.even-strength {
+            background: linear-gradient(135deg, #334155, #1e293b);
+            color: #e2e8f0;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+        }
+        .pp-jersey {
+            background: rgba(0, 0, 0, 0.18);
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+    </style>
+</head>
+<body>
+    <div class="stage">
+        <div class="bug-wrap" id="bugWrap">
+            <div class="scorebug-bar">
+                <div class="cell period-cell" id="period">1ST</div>
+                <div class="cell clock-cell" id="clock">20:00</div>
+
+                <div class="team-block">
+                    <div class="team-logo-box"><img id="homeLogoImg" src="/logos/home.svg" alt=""></div>
+                    <div class="cell team-badge home" id="homeName">HOME</div>
+                    <div class="cell team-score home" id="homeScore">0</div>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="team-block">
+                    <div class="cell team-score away" id="awayScore">0</div>
+                    <div class="cell team-badge away" id="awayName">AWAY</div>
+                    <div class="team-logo-box"><img id="awayLogoImg" src="/logos/away.svg" alt=""></div>
+                </div>
+
+                <div class="sog-cell" id="sogCell">
+                    <span>SOG</span>
+                    <strong><span id="homeShots">0</span>-<span id="awayShots">0</span></strong>
+                </div>
+            </div>
+
+            <div class="sub-row">
+                <div class="pp-pill" id="ppPill">
+                    <span id="ppLabel">PP</span>
+                    <span id="ppTime">2:00</span>
+                    <span class="pp-jersey" id="ppJersey" style="display:none;"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/slap-ws.js"></script>
+    <script>
+        let currentState = { home: 0, away: 0 };
+
+        function formatPeriod(p) {
+            const s = String(p || "1").toUpperCase();
+            if (s === "1") return "1ST";
+            if (s === "2") return "2ND";
+            if (s === "3") return "3RD";
+            if (s === "4" || s === "OT") return "OT";
+            if (s === "SO") return "SO";
+            return s;
+        }
+
+        function formatTime(secs) {
+            const s = Math.max(0, parseInt(secs, 10) || 0);
+            return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+        }
+
+        function flashGoal(el) {
+            el.classList.remove("goal-flash");
+            void el.offsetWidth;
+            el.classList.add("goal-flash");
+            setTimeout(() => el.classList.remove("goal-flash"), 2100);
+        }
+
+        const normLogo = l => !l ? "/logos/home.svg" : (l.startsWith("/") ? l : `/logos/${l}`);
+
+        function applyTeamConfig(cfg) {
+            if (!cfg) return;
+            const root = document.documentElement;
+            if (cfg.home) {
+                if (cfg.home.primary_color) root.style.setProperty("--home-primary", cfg.home.primary_color);
+                if (cfg.home.secondary_color) root.style.setProperty("--home-secondary", cfg.home.secondary_color);
+                if (cfg.home.short_name || cfg.home.name) {
+                    document.getElementById("homeName").textContent = cfg.home.short_name || cfg.home.name;
+                }
+                if (cfg.home.logo) {
+                    document.getElementById("homeLogoImg").src = normLogo(cfg.home.logo);
+                }
+            }
+            if (cfg.away) {
+                if (cfg.away.primary_color) root.style.setProperty("--away-primary", cfg.away.primary_color);
+                if (cfg.away.secondary_color) root.style.setProperty("--away-secondary", cfg.away.secondary_color);
+                if (cfg.away.short_name || cfg.away.name) {
+                    document.getElementById("awayName").textContent = cfg.away.short_name || cfg.away.name;
+                }
+                if (cfg.away.logo) {
+                    document.getElementById("awayLogoImg").src = normLogo(cfg.away.logo);
+                }
+            }
+        }
+
+        function updateDisplay(data, bugVisible = true) {
+            document.getElementById("bugWrap").classList.toggle("hidden", bugVisible === false);
+
+            const homeEl = document.getElementById("homeScore");
+            const awayEl = document.getElementById("awayScore");
+            const newH = Number(data.home ?? 0);
+            const newA = Number(data.away ?? 0);
+            if (newH > currentState.home) flashGoal(homeEl);
+            if (newA > currentState.away) flashGoal(awayEl);
+            homeEl.textContent = newH;
+            awayEl.textContent = newA;
+            currentState.home = newH;
+            currentState.away = newA;
+
+            const pEl = document.getElementById("period");
+            const pText = formatPeriod(data.period);
+            pEl.textContent = pText;
+            pEl.classList.toggle("overtime", pText === "OT" || pText === "SO");
+
+            const clk = data.clock || "20:00";
+            const cEl = document.getElementById("clock");
+            cEl.textContent = clk;
+            cEl.classList.toggle("low-time", clk.startsWith("0:") && clk !== "0:00");
+
+            const hs = Number(data.home_shots ?? 0);
+            const aws = Number(data.away_shots ?? 0);
+            document.getElementById("homeShots").textContent = hs;
+            document.getElementById("awayShots").textContent = aws;
+            document.getElementById("sogCell").classList.toggle("visible", hs > 0 || aws > 0);
+
+            const hPens = (data.home_penalties || []).filter(p => p > 0);
+            const aPens = (data.away_penalties || []).filter(p => p > 0);
+            const hDet = (data.home_penalty_details || []).filter(d => (d.seconds || 0) > 0);
+            const aDet = (data.away_penalty_details || []).filter(d => (d.seconds || 0) > 0);
+
+            const ppPill = document.getElementById("ppPill");
+            const ppLabel = document.getElementById("ppLabel");
+            const ppTime = document.getElementById("ppTime");
+            const ppJersey = document.getElementById("ppJersey");
+
+            const hSk = Math.max(3, 5 - hPens.length);
+            const aSk = Math.max(3, 5 - aPens.length);
+
+            if (aPens.length > hPens.length && aPens.length > 0) {
+                const hName = document.getElementById("homeName").textContent;
+                ppPill.className = "pp-pill active";
+                ppLabel.textContent = `${hName} PP ${hSk}v${aSk}`;
+                ppTime.textContent = formatTime(Math.min(...aPens));
+                const nums = aDet.map(d => d.player).filter(Boolean);
+                ppJersey.textContent = nums.map(n => `#${n}`).join(" ");
+                ppJersey.style.display = nums.length ? "inline-block" : "none";
+            } else if (hPens.length > aPens.length && hPens.length > 0) {
+                const aName = document.getElementById("awayName").textContent;
+                ppPill.className = "pp-pill active";
+                ppLabel.textContent = `${aName} PP ${aSk}v${hSk}`;
+                ppTime.textContent = formatTime(Math.min(...hPens));
+                const nums = hDet.map(d => d.player).filter(Boolean);
+                ppJersey.textContent = nums.map(n => `#${n}`).join(" ");
+                ppJersey.style.display = nums.length ? "inline-block" : "none";
+            } else if (hPens.length > 0 && aPens.length > 0) {
+                ppPill.className = "pp-pill active even-strength";
+                ppLabel.textContent = `${hSk}v${aSk}`;
+                ppTime.textContent = formatTime(Math.min(...hPens, ...aPens));
+                ppJersey.style.display = "none";
+            } else {
+                ppPill.className = "pp-pill";
+            }
+        }
+
+        window.updateFromParent = (data, bugVisible = true) => updateDisplay(data, bugVisible);
+        window.addEventListener("message", (e) => {
+            if (e.data && e.data.type === "team_config") applyTeamConfig(e.data.data);
+        });
+
+        fetch("/api/teams").then(r => r.json()).then(applyTeamConfig).catch(() => {});
+        fetch("/api/state").then(r => r.json()).then(s => {
+            if (s && s.game) updateDisplay(s.game, s.bug_visible);
+        }).catch(() => {});
+
+        const ws = new SlapSocket();
+        ws.on("state_update", (st) => {
+            if (st && st.game) updateDisplay(st.game, st.bug_visible);
+        });
+        ws.on("teams_update", applyTeamConfig);
+    </script>
+</body>
+</html>

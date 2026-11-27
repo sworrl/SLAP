@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLAP Penalty Box</title>
+    <link rel="stylesheet" href="/css/overlays.css">
+    <script src="/js/slap-ws.js"></script>
+</head>
+<body>
+    <div class="overlay-canvas">
+        <div class="penalty-box" id="penaltyBox">
+            <div class="pen-panel home" id="homePenalties" style="display:none;">
+                <div class="pen-panel-title" id="homeTeamName">HOME PENALTIES</div>
+                <div id="homePenaltyList"></div>
+            </div>
+            <div class="pen-panel away" id="awayPenalties" style="display:none;">
+                <div class="pen-panel-title" id="awayTeamName">AWAY PENALTIES</div>
+                <div id="awayPenaltyList"></div>
+            </div>
+        </div>
+    </div>
+    <script>
+        const penalties = { home: [], away: [] };
+        const fmt = s => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+
+        function render(team) {
+            const list = document.getElementById(team + "PenaltyList");
+            list.innerHTML = penalties[team].map(p => `
+                <div class="pen-item">
+                    <span class="pnum">#${p.number || "00"}</span>
+                    <span style="flex:1;font-weight:700;">${p.name || "PENALTY"}</span>
+                    <span class="ptime">${fmt(p.timeRemaining || 0)}</span>
+                </div>
+            `).join("");
+            document.getElementById(team + "Penalties").style.display = penalties[team].length ? "block" : "none";
+            document.getElementById("penaltyBox").style.display = (penalties.home.length || penalties.away.length) ? "flex" : "none";
+        }
+
+        function updatePenalties(data) {
+            if (data.home !== undefined) { penalties.home = data.home; render("home"); }
+            if (data.away !== undefined) { penalties.away = data.away; render("away"); }
+            if (data.homeTeamName) document.getElementById("homeTeamName").textContent = data.homeTeamName + " PENALTIES";
+            if (data.awayTeamName) document.getElementById("awayTeamName").textContent = data.awayTeamName + " PENALTIES";
+        }
+
+        const ws = new SlapSocket();
+        ws.on("penalties", updatePenalties);
+        ws.on("add_penalty", d => {
+            const t = d.team || "home";
+            penalties[t].push({ number: d.number || "00", name: d.name || "PENALTY", timeRemaining: d.duration || 120 });
+            render(t);
+        });
+    </script>
+</body>
+</html>

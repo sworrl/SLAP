@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLAP Power Play</title>
+    <link rel="stylesheet" href="/css/overlays.css">
+    <script src="/js/slap-ws.js"></script>
+</head>
+<body>
+    <div class="overlay-canvas">
+        <div class="bc-card pp-graphic" id="ppCard">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <div>
+                <div style="font-size:0.75rem;font-weight:900;letter-spacing:0.12em;">POWER PLAY</div>
+                <div style="font-size:1.35rem;font-weight:900;" id="ppAdvantage">5 ON 4</div>
+            </div>
+            <div style="font-size:1.75rem;font-weight:900;font-variant-numeric:tabular-nums;padding-left:10px;border-left:2px solid rgba(0,0,0,0.2);" id="ppTime">2:00</div>
+        </div>
+    </div>
+    <script>
+        const card = document.getElementById("ppCard");
+        let rem = 0, timer = null;
+        const fmt = s => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+
+        function showPP(data) {
+            card.classList.add("active");
+            const hStr = data.homeStrength || 5, aStr = data.awayStrength || 4;
+            document.getElementById("ppAdvantage").textContent = (data.team === "away" ? `${aStr} ON ${hStr}` : `${hStr} ON ${aStr}`);
+            rem = data.duration || 120;
+            document.getElementById("ppTime").textContent = fmt(rem);
+            if (timer) clearInterval(timer);
+            timer = setInterval(() => {
+                rem--;
+                if (rem <= 0) hidePP();
+                else document.getElementById("ppTime").textContent = fmt(rem);
+            }, 1000);
+        }
+        function hidePP() {
+            if (timer) { clearInterval(timer); timer = null; }
+            card.classList.remove("active");
+        }
+        const ws = new SlapSocket();
+        ws.on("power_play", showPP);
+        ws.on("hide_power_play", hidePP);
+    </script>
+</body>
+</html>

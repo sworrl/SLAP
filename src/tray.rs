@@ -1,0 +1,350 @@
+use std::sync::Arc;
+use tokio::sync::oneshot;
+
+use crate::core::AppState;
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null_mut;
+    use std::sync::Mutex;
+    use std::thread::JoinHandle;
+
+    use serde_json::json;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows_sys::Win32::System::Console::GetConsoleWindow;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Shell::{
+        ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
+        NOTIFYICONDATAW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+        DispatchMessageW, GetCursorPos, GetMessageW, GetWindowLongPtrW, LoadIconW, LoadImageW,
+        PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW,
+        ShowWindow, TrackPopupMenu, TranslateMessage, GWLP_USERDATA, IDI_APPLICATION, IMAGE_ICON,
+        LR_DEFAULTCOLOR, MF_SEPARATOR, MF_STRING, MSG, SW_HIDE, SW_SHOWNORMAL, TPM_BOTTOMALIGN,
+        TPM_LEFTALIGN, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WM_USER,
+        WNDCLASSW,
+    };
+
+    use crate::serial::{start_simulator, stop_simulator};
+
+    const WM_TRAY_ICON: u32 = WM_USER + 1;
+    const CMD_OPEN_UI: usize = 1001;
+    const CMD_OPEN_SCOREBUG: usize = 1002;
+    const CMD_OPEN_PROTOCOL: usize = 1003;
+    const CMD_TOGGLE_BUG: usize = 1004;
+    const CMD_TOGGLE_SIM: usize = 1005;
+    const CMD_GOAL_DEMO: usize = 1006;
+    const CMD_QUIT: usize = 1099;
+
+    struct TrayContext {
+        app: Arc<AppState>,
+        port: u16,
+        shutdown_tx: Mutex<Option<oneshot::Sender<()>>>,
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    fn open_url(url: &str) {
+        let op = to_wide("open");
+        let target = to_wide(url);
+        unsafe {
+            ShellExecuteW(
+                0,
+                op.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            );
+        }
+    }
+
+    unsafe fn ctx_from_hwnd(hwnd: HWND) -> Option<&'static TrayContext> {
+        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayContext;
+        if ptr.is_null() {
+            None
+        } else {
+            Some(&*ptr)
+        }
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_TRAY_ICON => {
+                let ev = (lparam & 0xffff) as u32;
+                if ev == WM_LBUTTONDBLCLK {
+                    if let Some(ctx) = ctx_from_hwnd(hwnd) {
+                        open_url(&format!("http://127.0.0.1:{}", ctx.port));
+                    }
+                } else if ev == WM_RBUTTONUP {
+                    if let Some(ctx) = ctx_from_hwnd(hwnd) {
+                        show_menu(hwnd, ctx);
+                    }
+                }
+                0
+            }
+            WM_COMMAND => {
+                let cmd = wparam & 0xffff;
+                if let Some(ctx) = ctx_from_hwnd(hwnd) {
+                    handle_command(hwnd, ctx, cmd);
+                }
+                0
+            }
+            WM_CLOSE => {
+                DestroyWindow(hwnd);
+                0
+            }
+            WM_DESTROY => {
+                let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+                nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                nid.hWnd = hwnd;
+                nid.uID = 1;
+                Shell_NotifyIconW(NIM_DELETE, &nid);
+                PostQuitMessage(0);
+                0
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    unsafe fn show_menu(hwnd: HWND, ctx: &TrayContext) {
+        let hmenu = CreatePopupMenu();
+        if hmenu == 0 {
+            return;
+        }
+        let bug_on = ctx.app.system.read().unwrap().bug_visible;
+        let sim_on = ctx.app.system.read().unwrap().simulator_running;
+
+        let open_ui = to_wide("Open Control Room");
+        let open_bug = to_wide("Open Scorebug Overlay");
+        let open_proto = to_wide("Open Protocol Lab");
+        let tog_bug = to_wide(if bug_on { "Hide Scorebug" } else { "Show Scorebug" });
+        let tog_sim = to_wide(if sim_on { "Stop Simulator" } else { "Start Simulator" });
+        let goal_demo = to_wide("Trigger Test Goal Fanfare");
+        let quit_lbl = to_wide("Quit SLAP");
+
+        AppendMenuW(hmenu, MF_STRING, CMD_OPEN_UI, open_ui.as_ptr());
+        AppendMenuW(hmenu, MF_STRING, CMD_OPEN_SCOREBUG, open_bug.as_ptr());
+        AppendMenuW(hmenu, MF_STRING, CMD_OPEN_PROTOCOL, open_proto.as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
+        AppendMenuW(hmenu, MF_STRING, CMD_TOGGLE_BUG, tog_bug.as_ptr());
+        AppendMenuW(hmenu, MF_STRING, CMD_TOGGLE_SIM, tog_sim.as_ptr());
+        AppendMenuW(hmenu, MF_STRING, CMD_GOAL_DEMO, goal_demo.as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
+        AppendMenuW(hmenu, MF_STRING, CMD_QUIT, quit_lbl.as_ptr());
+
+        let mut pt: POINT = std::mem::zeroed();
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(hwnd);
+        TrackPopupMenu(hmenu, TPM_LEFTALIGN | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd, null_mut());
+        DestroyMenu(hmenu);
+    }
+
+    unsafe fn handle_command(hwnd: HWND, ctx: &TrayContext, cmd: usize) {
+        match cmd {
+            CMD_OPEN_UI => open_url(&format!("http://127.0.0.1:{}", ctx.port)),
+            CMD_OPEN_SCOREBUG => open_url(&format!("http://127.0.0.1:{}/scorebug", ctx.port)),
+            CMD_OPEN_PROTOCOL => open_url(&format!("http://127.0.0.1:{}/#protocol", ctx.port)),
+            CMD_TOGGLE_BUG => {
+                {
+                    let mut sys = ctx.app.system.write().unwrap();
+                    sys.bug_visible = !sys.bug_visible;
+                }
+                ctx.app.broadcast_state();
+            }
+            CMD_TOGGLE_SIM => {
+                let running = ctx.app.system.read().unwrap().simulator_running;
+                if running {
+                    stop_simulator(&ctx.app);
+                } else {
+                    let speed = ctx.app.config.read().unwrap().simulator.speed_multiplier;
+                    start_simulator(ctx.app.clone(), speed);
+                }
+            }
+            CMD_GOAL_DEMO => {
+                let (period, clock) = {
+                    let sys = ctx.app.system.read().unwrap();
+                    (sys.game.period.clone(), sys.game.clock.clone())
+                };
+                ctx.app.emit(
+                    "goal",
+                    json!({
+                        "team": "home",
+                        "number": "19",
+                        "name": "HOME SCORER",
+                        "assists": ["#24"],
+                        "period": period,
+                        "time": clock,
+                        "duration": 5000
+                    }),
+                );
+                ctx.app.emit("horn", json!({ "kind": "goal", "team": "home" }));
+            }
+            CMD_QUIT => {
+                if let Some(tx) = ctx.shutdown_tx.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+            _ => {}
+        }
+    }
+
+    pub struct TrayHandle {
+        hwnd: isize,
+        join: Mutex<Option<JoinHandle<()>>>,
+    }
+
+    impl TrayHandle {
+        pub fn close(&self) {
+            if self.hwnd != 0 {
+                unsafe {
+                    PostMessageW(self.hwnd as HWND, WM_CLOSE, 0, 0);
+                }
+            }
+            if let Some(j) = self.join.lock().unwrap().take() {
+                let _ = j.join();
+            }
+        }
+    }
+
+    pub fn start_tray(
+        app: Arc<AppState>,
+        port: u16,
+        hide_console: bool,
+        shutdown_tx: oneshot::Sender<()>,
+    ) -> Result<TrayHandle, String> {
+        if hide_console {
+            unsafe {
+                let con = GetConsoleWindow();
+                if con != 0 {
+                    ShowWindow(con, SW_HIDE);
+                }
+            }
+        }
+
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<isize, String>>();
+
+        let join = std::thread::Builder::new()
+            .name("slap-tray".to_string())
+            .spawn(move || unsafe {
+                let hinst = GetModuleHandleW(std::ptr::null());
+                let class_name = to_wide("SlapTrayWindowClass");
+                let wc = WNDCLASSW {
+                    style: 0,
+                    lpfnWndProc: Some(wnd_proc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: hinst,
+                    hIcon: 0,
+                    hCursor: 0,
+                    hbrBackground: 0,
+                    lpszMenuName: std::ptr::null(),
+                    lpszClassName: class_name.as_ptr(),
+                };
+                RegisterClassW(&wc);
+
+                let win_title = to_wide("SLAP Tray");
+                let hwnd = CreateWindowExW(
+                    0,
+                    class_name.as_ptr(),
+                    win_title.as_ptr(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    hinst,
+                    null_mut(),
+                );
+                if hwnd == 0 {
+                    let _ = ready_tx.send(Err("Failed to create tray message window".into()));
+                    return;
+                }
+
+                let ctx = Box::new(TrayContext {
+                    app,
+                    port,
+                    shutdown_tx: Mutex::new(Some(shutdown_tx)),
+                });
+                let ctx_ptr = Box::into_raw(ctx);
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx_ptr as isize);
+
+                // Prefer resource ID 2 (simplified tray icon), fallback to ID 1, then OS default
+                let mut hicon = LoadImageW(hinst, 2usize as *const u16, IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
+                if hicon == 0 {
+                    hicon = LoadImageW(hinst, 1usize as *const u16, IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
+                }
+                if hicon == 0 {
+                    hicon = LoadIconW(0, IDI_APPLICATION);
+                }
+
+                let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+                nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                nid.hWnd = hwnd;
+                nid.uID = 1;
+                nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+                nid.uCallbackMessage = WM_TRAY_ICON;
+                nid.hIcon = hicon;
+
+                let tip = format!("SLAP v{} - Scoreboard Live Automation (:{})", env!("CARGO_PKG_VERSION"), port);
+                let tip_w = to_wide(&tip);
+                let copy_len = tip_w.len().min(nid.szTip.len());
+                nid.szTip[..copy_len].copy_from_slice(&tip_w[..copy_len]);
+
+                Shell_NotifyIconW(NIM_ADD, &nid);
+                let _ = ready_tx.send(Ok(hwnd as isize));
+
+                let mut msg: MSG = std::mem::zeroed();
+                while GetMessageW(&mut msg, 0, 0, 0) > 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+
+                drop(Box::from_raw(ctx_ptr));
+            })
+            .map_err(|e| format!("Failed to spawn tray thread: {}", e))?;
+
+        let hwnd = ready_rx
+            .recv()
+            .map_err(|e| format!("Tray init channel error: {}", e))??;
+
+        Ok(TrayHandle {
+            hwnd,
+            join: Mutex::new(Some(join)),
+        })
+    }
+}
+
+#[cfg(not(windows))]
+mod win {
+    use super::*;
+    pub struct TrayHandle;
+    impl TrayHandle {
+        pub fn close(&self) {}
+    }
+    pub fn start_tray(
+        _app: Arc<AppState>,
+        _port: u16,
+        _hide_console: bool,
+        _shutdown_tx: oneshot::Sender<()>,
+    ) -> Result<TrayHandle, String> {
+        Ok(TrayHandle)
+    }
+}
+
+pub use win::{start_tray, TrayHandle};

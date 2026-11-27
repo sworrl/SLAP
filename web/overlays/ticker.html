@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLAP Ticker</title>
+    <link rel="stylesheet" href="/css/overlays.css">
+    <script src="/js/slap-ws.js"></script>
+    <style>
+        .ticker-scroll {
+            display: inline-block;
+            padding-left: 100%;
+            animation: tickerMove 20s linear infinite;
+        }
+        @keyframes tickerMove {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-100%); }
+        }
+    </style>
+</head>
+<body>
+    <div class="overlay-canvas">
+        <div class="ticker-bar" id="tickerBar">
+            <div class="ticker-tag" id="tickerTag">LEAGUE UPDATE</div>
+            <div class="ticker-track">
+                <span class="ticker-scroll" id="tickerText">SCOREBOARD FEED ACTIVE</span>
+            </div>
+        </div>
+    </div>
+    <script>
+        const bar = document.getElementById("tickerBar");
+        const ws = new SlapSocket();
+
+        ws.on("ticker", (d) => {
+            if (d && d.tag) document.getElementById("tickerTag").textContent = d.tag;
+            if (d && Array.isArray(d.items)) {
+                document.getElementById("tickerText").textContent = d.items.join("   |   ");
+            } else if (d && d.text) {
+                document.getElementById("tickerText").textContent = d.text;
+            }
+            bar.classList.add("active");
+        });
+        ws.on("hide_ticker", () => bar.classList.remove("active"));
+    </script>
+</body>
+</html>

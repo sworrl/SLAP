@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLAP Three Stars</title>
+    <link rel="stylesheet" href="/css/overlays.css">
+    <script src="/js/slap-ws.js"></script>
+    <style>
+        .stars-list { display: flex; flex-direction: column; gap: 12px; }
+        .star-row {
+            display: grid;
+            grid-template-columns: 84px 64px 1fr auto;
+            align-items: center;
+            gap: 14px;
+            padding: 12px 18px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border-left: 4px solid var(--gold);
+        }
+        .star-rank { font-size: 0.78rem; font-weight: 900; color: var(--gold); letter-spacing: 0.1em; text-transform: uppercase; }
+        .star-num { font-size: 1.5rem; font-weight: 900; color: #f8fafc; font-variant-numeric: tabular-nums; }
+        .star-name { font-size: 1.2rem; font-weight: 800; text-transform: uppercase; }
+        .star-stats { font-size: 0.9rem; font-weight: 700; color: #94a3b8; font-variant-numeric: tabular-nums; }
+    </style>
+</head>
+<body>
+    <div class="overlay-canvas">
+        <div class="bc-card center-card" id="starsCard">
+            <div class="center-title">THREE STARS OF THE GAME</div>
+            <div class="stars-list" id="starsList">
+                <div class="star-row"><span class="star-rank">1ST STAR</span><span class="star-num">#00</span><span class="star-name">PLAYER ONE</span><span class="star-stats">0G, 0A</span></div>
+                <div class="star-row"><span class="star-rank">2ND STAR</span><span class="star-num">#00</span><span class="star-name">PLAYER TWO</span><span class="star-stats">0G, 0A</span></div>
+                <div class="star-row"><span class="star-rank">3RD STAR</span><span class="star-num">#00</span><span class="star-name">PLAYER THREE</span><span class="star-stats">0G, 0A</span></div>
+            </div>
+        </div>
+    </div>
+    <script>
+        const card = document.getElementById("starsCard");
+        const list = document.getElementById("starsList");
+        const ranks = ["1ST STAR", "2ND STAR", "3RD STAR"];
+        let hideTimer = null;
+
+        const ws = new SlapSocket();
+        ws.on("three_stars", (d) => {
+            if (hideTimer) clearTimeout(hideTimer);
+            const stars = Array.isArray(d.stars) && d.stars.length ? d.stars : [
+                { number: "19", name: "HOME FORWARD", stats: "2G, 1A" },
+                { number: "31", name: "STARTING GOALIE", stats: "29 SAVES" },
+                { number: "77", name: "DEFENSEMAN", stats: "1G, 1A" }
+            ];
+            list.innerHTML = stars.slice(0, 3).map((s, idx) => `
+                <div class="star-row">
+                    <span class="star-rank">${ranks[idx] || `#${idx + 1}`}</span>
+                    <span class="star-num">#${String(s.number || "00")}</span>
+                    <span class="star-name">${String(s.name || "PLAYER").replace(/[<>&]/g, "")}</span>
+                    <span class="star-stats">${String(s.stats || "").replace(/[<>&]/g, "")}</span>
+                </div>
+            `).join("");
+            card.classList.add("active");
+            if (d.duration) hideTimer = setTimeout(() => card.classList.remove("active"), d.duration);
+        });
+        ws.on("hide_three_stars", () => card.classList.remove("active"));
+    </script>
+</body>
+</html>

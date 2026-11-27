@@ -1,0 +1,250 @@
+{
+  "current_scene": "Hockey Broadcast",
+  "current_program_scene": "Hockey Broadcast",
+  "name": "SLAP_Broadcast",
+  "scene_order": [
+    {
+      "name": "Hockey Broadcast"
+    }
+  ],
+  "sources": [
+    {
+      "id": "scene",
+      "name": "Hockey Broadcast",
+      "settings": {
+        "custom_size": false,
+        "id_counter": 12,
+        "items": [
+          {
+            "name": "SLAP Scorebug",
+            "id": 1,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Power Play",
+            "id": 2,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Penalty Box",
+            "id": 3,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Player Card",
+            "id": 4,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Goalie Card",
+            "id": 5,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Period Summary",
+            "id": 6,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Game Intro",
+            "id": 7,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Three Stars",
+            "id": 8,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Replay Bug",
+            "id": 9,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Ticker",
+            "id": 10,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Shots on Goal",
+            "id": 11,
+            "visible": false,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          },
+          {
+            "name": "SLAP Goal Splash",
+            "id": 12,
+            "visible": true,
+            "pos": { "x": 0.0, "y": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0 },
+            "rot": 0.0,
+            "bounds": { "x": 0.0, "y": 0.0 },
+            "bounds_type": 0,
+            "bounds_align": 0,
+            "align": 5,
+            "locked": true,
+            "crop_left": 0, "crop_top": 0, "crop_right": 0, "crop_bottom": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Scorebug",
+      "settings": { "url": "http://localhost:8080/scorebug", "width": 1920, "height": 1080, "fps": 60, "fps_custom": true, "reroute_audio": false, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Goal Splash",
+      "settings": { "url": "http://localhost:8080/overlay/goal", "width": 1920, "height": 1080, "fps": 60, "fps_custom": true, "reroute_audio": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Power Play",
+      "settings": { "url": "http://localhost:8080/overlay/powerplay", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Penalty Box",
+      "settings": { "url": "http://localhost:8080/overlay/penalty", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Player Card",
+      "settings": { "url": "http://localhost:8080/overlay/player", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Goalie Card",
+      "settings": { "url": "http://localhost:8080/overlay/goalie", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Period Summary",
+      "settings": { "url": "http://localhost:8080/overlay/period", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Game Intro",
+      "settings": { "url": "http://localhost:8080/overlay/intro", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Three Stars",
+      "settings": { "url": "http://localhost:8080/overlay/stars", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Replay Bug",
+      "settings": { "url": "http://localhost:8080/overlay/replay", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Ticker",
+      "settings": { "url": "http://localhost:8080/overlay/ticker", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    },
+    {
+      "id": "browser_source",
+      "name": "SLAP Shots on Goal",
+      "settings": { "url": "http://localhost:8080/overlay/shots", "width": 1920, "height": 1080, "fps": 30, "fps_custom": true, "shutdown": false }
+    }
+  ]
+}

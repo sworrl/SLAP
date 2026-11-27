@@ -1,0 +1,229 @@
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use slap::config::Config;
+use slap::core::app_state::AppState;
+use slap::db::Database;
+use slap::parser::{MP70Parser, ProtocolMode, ETX, STX};
+use slap::serial::{find_action_frame_index, load_capture_frames};
+use slap::web::build_router;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use tempfile::tempdir;
+use tower::ServiceExt;
+
+fn fixtures_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+}
+
+#[test]
+fn test_parse_57byte_live_fixture() {
+    let path = fixtures_dir().join("mp70_57byte_live.log");
+    let frames = load_capture_frames(&path).expect("load 57B fixture");
+    assert!(frames.len() >= 200, "expected >=200 frames, got {}", frames.len());
+
+    let mut parser = MP70Parser::new(ProtocolMode::Auto);
+    let mut max_home = 0u32;
+    let mut max_away = 0u32;
+    let mut saw_uncompacted_h2 = false;
+    let mut saw_uncompacted_v2 = false;
+    let mut periods = std::collections::HashSet::new();
+
+    for (_, pkt) in &frames {
+        if let Some(gd) = parser.parse(pkt) {
+            max_home = max_home.max(gd.home_score);
+            max_away = max_away.max(gd.away_score);
+            periods.insert(gd.period.clone());
+            if gd.home_penalty_details.len() == 1 && gd.home_penalty_details[0].slot == 2 {
+                saw_uncompacted_h2 = true;
+            }
+            if gd.away_penalty_details.len() == 1 && gd.away_penalty_details[0].slot == 2 {
+                saw_uncompacted_v2 = true;
+            }
+        }
+    }
+
+    let det = parser.get_detection_status();
+    assert!(det.locked, "auto-detector should lock on 57B stream");
+    assert_eq!(det.locked_strategy.as_deref(), Some("MP-70 Hockey 57-byte (3.08e+)"));
+    assert_eq!(det.detected_variant.as_deref(), Some("mp70_hockey_57"));
+    assert_eq!(max_home, 27);
+    assert_eq!(max_away, 13);
+    assert!(periods.contains("1") && periods.contains("2"));
+    assert!(saw_uncompacted_h2, "expected uncompacted Home Slot 2 penalty");
+    assert!(saw_uncompacted_v2, "expected uncompacted Visitor Slot 2 penalty");
+    assert!(parser.last_h_frame.as_ref().map(|f| !f.fields.is_empty()).unwrap_or(false));
+    assert!(parser.last_c_frame.as_ref().map(|f| !f.fields.is_empty()).unwrap_or(false));
+}
+
+#[test]
+fn test_parse_55byte_live_fixture() {
+    let path = fixtures_dir().join("mp70_55byte_live.log");
+    let frames = load_capture_frames(&path).expect("load 55B fixture");
+    assert_eq!(frames.len(), 12);
+
+    let mut parser = MP70Parser::new(ProtocolMode::Auto);
+    let mut last_gd = None;
+    for (_, pkt) in &frames {
+        if let Some(gd) = parser.parse(pkt) {
+            last_gd = Some(gd);
+        }
+    }
+
+    let det = parser.get_detection_status();
+    assert!(det.locked);
+    assert_eq!(det.locked_strategy.as_deref(), Some("MP-70 Hockey 55-byte (3.08d PDF)"));
+    assert_eq!(det.detected_variant.as_deref(), Some("mp70_hockey_55"));
+    let gd = last_gd.expect("final parsed 55B state");
+    assert_eq!(gd.home_score, 3);
+    assert_eq!(gd.away_score, 5);
+    assert_eq!(gd.period, "3");
+    assert_eq!(parser.last_shot_clock.as_deref(), Some("60"));
+}
+
+#[test]
+fn test_edge_cases_and_resync() {
+    let mut parser = MP70Parser::new(ProtocolMode::Auto);
+
+    // 1. Tenths clock frame (11 bytes): STX 'C' "  " "45" "2" "1" "15" ETX -> clock "0:45.2", tenths="2"
+    let c_pkt = b"\x02C  452115\x03";
+    assert!(parser.parse(c_pkt).is_none());
+    assert_eq!(parser.last_clock, "0:45.2");
+    assert_eq!(parser.last_period, "1");
+    assert_eq!(parser.last_tenths.as_deref(), Some("2"));
+    assert_eq!(parser.last_shot_clock.as_deref(), Some("15"));
+
+    // 2. Nested-STX recovery in stream buffer
+    let mut buf = b"\x02Ccorrupt\x02C  441210\x03".to_vec();
+    let pkts = parser.extract_packets(&mut buf);
+    assert_eq!(pkts.len(), 1);
+    assert_eq!(pkts[0], b"\x02C  441210\x03");
+
+    // 3. Explicit 55B vs 57B override
+    let frames_55 = load_capture_frames(&fixtures_dir().join("mp70_55byte_live.log")).unwrap();
+    let mut forced_57 = MP70Parser::new(ProtocolMode::Mp70Hockey57);
+    for (_, pkt) in &frames_55 {
+        if pkt[1] == b'H' {
+            assert!(forced_57.parse(pkt).is_none(), "forced 57B should reject 55B H-frame");
+        }
+    }
+    let mut forced_55 = MP70Parser::new(ProtocolMode::Mp70Hockey55);
+    let parsed_h = frames_55.iter().filter_map(|(_, p)| forced_55.parse(p)).count();
+    assert!(parsed_h >= 4);
+}
+
+#[test]
+fn test_bin_capture_and_action_seek() {
+    let dir = tempdir().unwrap();
+    let bin_path = dir.path().join("sample.bin");
+    let frames = load_capture_frames(&fixtures_dir().join("mp70_57byte_live.log")).unwrap();
+
+    let mut raw = Vec::new();
+    for (_, pkt) in &frames {
+        raw.extend_from_slice(pkt);
+    }
+    std::fs::write(&bin_path, &raw).unwrap();
+
+    let loaded = load_capture_frames(&bin_path).unwrap();
+    assert_eq!(loaded.len(), frames.len());
+    for (_, p) in &loaded {
+        assert_eq!(p.first().copied(), Some(STX));
+        assert_eq!(p.last().copied(), Some(ETX));
+    }
+
+    let action_idx = find_action_frame_index(&loaded);
+    assert!(action_idx > 0 && action_idx < loaded.len());
+}
+
+#[test]
+fn test_full_real_zip_capture_if_present() {
+    let zip_path = Path::new(r"C:\Users\JustinEarl\Downloads\mp70-capture+doc.txt");
+    if !zip_path.is_file() {
+        return;
+    }
+    let file = std::fs::File::open(zip_path).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let mut entry = archive.by_name("capture.log").expect("capture.log in archive");
+    let mut contents = Vec::new();
+    entry.read_to_end(&mut contents).unwrap();
+
+    let dir = tempdir().unwrap();
+    let log_path = dir.path().join("full_capture.log");
+    std::fs::write(&log_path, &contents).unwrap();
+
+    let frames = load_capture_frames(&log_path).unwrap();
+    assert_eq!(frames.len(), 9227, "expected all 9227 real frames");
+
+    let mut parser = MP70Parser::new(ProtocolMode::Auto);
+    for (_, pkt) in &frames {
+        let _ = parser.parse(pkt);
+    }
+    assert_eq!(parser.stats.clock_packets, 6591);
+    assert_eq!(parser.stats.score_packets, 2636);
+    assert_eq!(parser.stats.invalid_packets, 0);
+}
+
+#[test]
+fn test_sqlite_game_lifecycle() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("test_slap.db");
+    let db = Database::open(Some(&db_path)).unwrap();
+
+    let gid = db.create_game("FALCONS", "WOLVES", "Main Rink").unwrap();
+    assert!(gid > 0);
+    let cur = db.get_current_game().unwrap().expect("active game");
+    assert_eq!(cur.home_team, "FALCONS");
+
+    assert!(db.end_game(gid, "completed", 4, 2, 31, 22).unwrap());
+    let games = db.get_recent_games(10).unwrap();
+    assert_eq!(games.len(), 1);
+    assert_eq!(games[0].home_score, 4);
+    assert_eq!(games[0].away_score, 2);
+
+    assert!(db.delete_game(gid).unwrap());
+    assert!(db.get_recent_games(10).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn test_http_router_smoke() {
+    let dir = tempdir().unwrap();
+    let db = Database::open(Some(&dir.path().join("http_test.db"))).unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app = AppState::new(Config::default(), db, root);
+    let router = build_router(app);
+
+    let res = router
+        .clone()
+        .oneshot(Request::builder().uri("/api/system/status").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    let v: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["system"]["engine"], "Rust / Axum");
+
+    let res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/serial/protocol")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"mode":"mp70_hockey_55"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+
+    let res = router
+        .oneshot(Request::builder().uri("/scorebug").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+}

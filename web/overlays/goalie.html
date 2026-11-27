@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLAP Goalie Stats</title>
+    <link rel="stylesheet" href="/css/overlays.css">
+    <script src="/js/slap-ws.js"></script>
+</head>
+<body>
+    <div class="overlay-canvas">
+        <div class="bc-card lower-third" id="goalieCard">
+            <div class="lt-accent"></div>
+            <div class="lt-num" id="gNum">#30</div>
+            <div class="lt-body">
+                <div class="lt-name" id="gName">GOALTENDER</div>
+                <div class="lt-sub" id="gStats">SAVES 0 / 0 &middot; SV% .000</div>
+            </div>
+        </div>
+    </div>
+    <script>
+        const card = document.getElementById("goalieCard");
+        let t = null;
+        function show(d) {
+            if (t) clearTimeout(t);
+            card.className = "bc-card lower-third active " + ((d.team || "home") === "away" ? "away" : "home");
+            document.getElementById("gNum").textContent = "#" + (d.number || "30");
+            document.getElementById("gName").textContent = d.name || "GOALTENDER";
+            const sv = Number(d.saves || 0), sh = Number(d.shots || 0);
+            const pct = sh > 0 ? (sv / sh).toFixed(3).replace(/^0/, "") : ".000";
+            document.getElementById("gStats").textContent = `SAVES ${sv} / ${sh} · SV% ${pct}`;
+            if (d.duration) t = setTimeout(() => card.classList.remove("active"), d.duration);
+        }
+        const ws = new SlapSocket();
+        ws.on("show_goalie", show);
+        ws.on("hide_goalie", () => card.classList.remove("active"));
+    </script>
+</body>
+</html>

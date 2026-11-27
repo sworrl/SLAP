@@ -1,0 +1,42 @@
+{
+  "serial": {
+    "port": "COM3",
+    "baudrate": 9600,
+    "timeout_ms": 100,
+    "protocol_mode": "auto"
+  },
+  "caspar": {
+    "host": "127.0.0.1",
+    "port": 5250,
+    "channel": 1,
+    "layer": 10,
+    "enabled": false
+  },
+  "web": {
+    "host": "0.0.0.0",
+    "port": 9876,
+    "debug": false
+  },
+  "simulator": {
+    "enabled": false,
+    "period_seconds": 1200,
+    "goal_interval_min": 25,
+    "goal_interval_max": 75,
+    "speed_multiplier": 10.0
+  },
+  "home_team": {
+    "name": "HOME",
+    "short_name": "HOM",
+    "logo": "home.svg",
+    "primary_color": "#1d6ce0",
+    "secondary_color": "#0f3f8f"
+  },
+  "away_team": {
+    "name": "AWAY",
+    "short_name": "AWY",
+    "logo": "away.svg",
+    "primary_color": "#dc2626",
+    "secondary_color": "#8b1414"
+  },
+  "debug": false
+}

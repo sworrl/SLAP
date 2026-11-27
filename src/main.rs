@@ -1,0 +1,152 @@
+use clap::Parser;
+use std::path::PathBuf;
+use tracing_subscriber::EnvFilter;
+
+use slap::config::Config;
+use slap::core::AppState;
+use slap::db::Database;
+use slap::parser::ProtocolMode;
+use slap::serial::{start_replay, start_serial_reader, start_simulator};
+use slap::web::build_router;
+
+#[derive(Parser, Debug)]
+#[command(name = "slap", version, about = "SLAP - Scoreboard Live Automation Platform")]
+struct Cli {
+    /// Path to JSON configuration file
+    #[arg(short, long)]
+    config: Option<PathBuf>,
+
+    /// Web server bind port
+    #[arg(short, long)]
+    port: Option<u16>,
+
+    /// Web server bind host
+    #[arg(long)]
+    host: Option<String>,
+
+    /// Serial port device (e.g. COM3 or /dev/ttyUSB0)
+    #[arg(long)]
+    serial: Option<String>,
+
+    /// Serial baud rate
+    #[arg(long)]
+    baud: Option<u32>,
+
+    /// MP-70 protocol mode (auto, mp70_hockey_57, mp70_hockey_55, mp70_legacy_80, ascii)
+    #[arg(long)]
+    protocol: Option<String>,
+
+    /// Replay a captured MP-70 .log or .bin file
+    #[arg(long)]
+    replay: Option<PathBuf>,
+
+    /// Replay speed multiplier
+    #[arg(long, default_value_t = 1.0)]
+    replay_speed: f64,
+
+    /// Run built-in hockey game simulator (emits MP-70 57-byte packets)
+    #[arg(short, long)]
+    simulate: bool,
+
+    /// Disable CasparCG connection on startup
+    #[arg(long)]
+    no_caspar: bool,
+
+    /// Hide console window and run in system tray app mode (Windows)
+    #[arg(long)]
+    tray: bool,
+
+    /// Disable Windows system tray icon (headless mode)
+    #[arg(long)]
+    no_tray: bool,
+
+    /// Enable debug logging
+    #[arg(short, long)]
+    debug: bool,
+}
+
+#[tokio::main]
+async fn main() {
+    let cli = Cli::parse();
+    let mut cfg = Config::load(cli.config.as_deref());
+
+    if let Some(p) = cli.port { cfg.web.port = p; }
+    if let Some(h) = cli.host { cfg.web.host = h; }
+    if let Some(s) = cli.serial { cfg.serial.port = s; }
+    if let Some(b) = cli.baud { cfg.serial.baudrate = b; }
+    if let Some(pm) = cli.protocol { cfg.serial.protocol_mode = pm; }
+    if cli.simulate { cfg.simulator.enabled = true; }
+    if cli.no_caspar { cfg.caspar.enabled = false; }
+    if cli.debug { cfg.debug = true; }
+
+    let filter = if cfg.debug { "slap=debug,info" } else { "slap=info,warn" };
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::new(filter))
+        .init();
+
+    let root_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let db = Database::open(None).expect("Failed to initialize SQLite database");
+    let app = AppState::new(cfg.clone(), db, root_dir);
+
+    if cfg.caspar.enabled {
+        let ok = app.caspar.lock().unwrap().connect().is_ok();
+        app.system.write().unwrap().caspar_connected = ok;
+    }
+
+    if let Some(replay_path) = cli.replay {
+        let pm = ProtocolMode::from_str_opt(&cfg.serial.protocol_mode);
+        if let Err(e) = start_replay(app.clone(), &replay_path, cli.replay_speed, true, false, false, pm) {
+            tracing::error!("Failed to start capture replay: {}", e);
+        } else {
+            tracing::info!("Replaying capture file {:?} at {}x", replay_path, cli.replay_speed);
+        }
+    } else if cfg.simulator.enabled {
+        tracing::info!("Starting simulator (MP-70 57-byte ProLine frames)");
+        start_simulator(app.clone(), cfg.simulator.speed_multiplier);
+    } else if !cfg.serial.port.is_empty() {
+        match start_serial_reader(app.clone(), &cfg.serial.port, cfg.serial.baudrate) {
+            Ok(()) => tracing::info!("Opened serial port {} @ {}", cfg.serial.port, cfg.serial.baudrate),
+            Err(e) => tracing::warn!("Serial port {} not opened ({}). Ready in web/replay mode.", cfg.serial.port, e),
+        }
+    }
+
+    let addr = format!("{}:{}", cfg.web.host, cfg.web.port);
+    tracing::info!("SLAP v{} listening on http://{}", env!("CARGO_PKG_VERSION"), addr);
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let (tray_handle, _keep_shutdown_tx) = if !cli.no_tray {
+        match slap::tray::start_tray(app.clone(), cfg.web.port, cli.tray, shutdown_tx) {
+            Ok(h) => (Some(h), None),
+            Err(e) => {
+                tracing::warn!("System tray not started: {}", e);
+                (None, None)
+            }
+        }
+    } else {
+        (None, Some(shutdown_tx))
+    };
+
+    let router = build_router(app);
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .unwrap_or_else(|e| panic!("Failed to bind {}: {}", addr, e));
+
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            let wait_tray = async {
+                if shutdown_rx.await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            };
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = wait_tray => {}
+            }
+        })
+        .await
+        .expect("Server failed");
+
+    if let Some(h) = tray_handle {
+        h.close();
+    }
+}

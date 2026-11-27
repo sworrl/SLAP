@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLAP Shots on Goal</title>
+    <link rel="stylesheet" href="/css/overlays.css">
+    <script src="/js/slap-ws.js"></script>
+</head>
+<body>
+    <div class="overlay-canvas">
+        <div class="bc-card shot-counter" id="shotsCard">
+            <span class="lbl" id="homeName">HOME</span>
+            <span class="val home-shots" id="homeShots">0</span>
+            <span class="lbl">SOG</span>
+            <span class="val away-shots" id="awayShots">0</span>
+            <span class="lbl" id="awayName">AWAY</span>
+        </div>
+    </div>
+    <script>
+        const card = document.getElementById("shotsCard");
+        const ws = new SlapSocket();
+
+        ws.on("teams_update", (t) => {
+            if (t.home) {
+                document.getElementById("homeName").textContent = t.home.short_name || t.home.name || "HOME";
+                if (t.home.primary_color) document.documentElement.style.setProperty("--home-primary", t.home.primary_color);
+                if (t.home.secondary_color) document.documentElement.style.setProperty("--home-secondary", t.home.secondary_color);
+            }
+            if (t.away) {
+                document.getElementById("awayName").textContent = t.away.short_name || t.away.name || "AWAY";
+                if (t.away.primary_color) document.documentElement.style.setProperty("--away-primary", t.away.primary_color);
+                if (t.away.secondary_color) document.documentElement.style.setProperty("--away-secondary", t.away.secondary_color);
+            }
+        });
+        ws.on("state_update", (s) => {
+            if (s && s.game) {
+                document.getElementById("homeShots").textContent = s.game.home_shots ?? 0;
+                document.getElementById("awayShots").textContent = s.game.away_shots ?? 0;
+            }
+        });
+        ws.on("shots", (d) => {
+            if (d.visible === false) {
+                card.style.display = "none";
+                return;
+            }
+            card.style.display = "flex";
+            if (d.home !== undefined) document.getElementById("homeShots").textContent = d.home;
+            if (d.away !== undefined) document.getElementById("awayShots").textContent = d.away;
+        });
+    </script>
+</body>
+</html>

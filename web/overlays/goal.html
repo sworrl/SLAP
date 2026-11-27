@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLAP Goal Splash</title>
+    <link rel="stylesheet" href="/css/overlays.css">
+    <script src="/js/slap-ws.js"></script>
+</head>
+<body>
+    <div class="overlay-canvas">
+        <div class="goal-splash" id="goalSplash">
+            <div class="beacon-rays"></div>
+            <div class="goal-light-bar"></div>
+            <canvas class="goal-canvas" id="goalCanvas"></canvas>
+
+            <div class="goal-center">
+                <div class="goal-logo-wrap">
+                    <div class="shockwave"></div>
+                    <div class="shockwave s2"></div>
+                    <img src="/logos/home.svg" alt="" id="logoImg">
+                </div>
+                <div class="goal-headline">GOAL!</div>
+                <div class="goal-banner">
+                    <span class="goal-num" id="scorerNumber">#00</span>
+                    <span class="goal-player" id="scorerName">PLAYER NAME</span>
+                </div>
+                <div class="goal-meta">
+                    <span id="goalAssists">Unassisted</span> &middot; <span id="goalTime">1ST - 15:32</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const splash = document.getElementById("goalSplash");
+        const canvas = document.getElementById("goalCanvas");
+        const ctx = canvas.getContext("2d");
+        let particles = [];
+        let animId = null;
+        let hideTimer = null;
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resize();
+        window.addEventListener("resize", resize);
+
+        function spawnBurst(teamColor) {
+            particles = [];
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+            const palette = [teamColor, "#fbbf24", "#ffffff", "#38bdf8", teamColor];
+            for (let i = 0; i < 160; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 3 + Math.random() * 14;
+                particles.push({
+                    x: cx + (Math.random() - 0.5) * 60,
+                    y: cy + (Math.random() - 0.5) * 60,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 3,
+                    size: 3 + Math.random() * 6,
+                    color: palette[Math.floor(Math.random() * palette.length)],
+                    alpha: 1,
+                    decay: 0.008 + Math.random() * 0.01,
+                    rect: Math.random() > 0.45,
+                    rot: Math.random() * Math.PI,
+                    vrot: (Math.random() - 0.5) * 0.2
+                });
+            }
+            if (!animId) tickParticles();
+        }
+
+        function tickParticles() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            let alive = false;
+            for (const p of particles) {
+                if (p.alpha <= 0.01) continue;
+                alive = true;
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.16;
+                p.vx *= 0.99;
+                p.rot += p.vrot;
+                p.alpha -= p.decay;
+
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, p.alpha);
+                ctx.fillStyle = p.color;
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+                if (p.rect) {
+                    ctx.fillRect(-p.size / 2, -p.size / 2, p.size * 1.4, p.size * 0.7);
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, p.size * 0.55, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+            if (alive && splash.classList.contains("active")) {
+                animId = requestAnimationFrame(tickParticles);
+            } else {
+                animId = null;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+        }
+
+        function formatPeriod(p) {
+            const s = String(p || "1").toUpperCase();
+            if (s === "1") return "1ST";
+            if (s === "2") return "2ND";
+            if (s === "3") return "3RD";
+            return s;
+        }
+
+        function showGoal(data) {
+            if (hideTimer) clearTimeout(hideTimer);
+            const isHome = (data.team || "home").toLowerCase() === "home";
+            splash.className = "goal-splash active " + (isHome ? "home" : "away");
+            document.getElementById("logoImg").src = "/logos/" + (isHome ? "home" : "away") + ".svg";
+            document.getElementById("scorerNumber").textContent = "#" + (data.number || "00");
+            document.getElementById("scorerName").textContent = data.name || (isHome ? "HOME GOAL" : "AWAY GOAL");
+            const assists = data.assists || [];
+            document.getElementById("goalAssists").textContent = assists.length ? "Assists: " + assists.join(", ") : "Goal Scored";
+            document.getElementById("goalTime").textContent = formatPeriod(data.period) + " - " + (data.time || "00:00");
+
+            const cs = getComputedStyle(document.documentElement);
+            const teamColor = cs.getPropertyValue(isHome ? "--home-primary" : "--away-primary").trim() || (isHome ? "#1d6ce0" : "#dc2626");
+            spawnBurst(teamColor);
+
+            if (data.duration) {
+                hideTimer = setTimeout(hideGoal, data.duration);
+            }
+        }
+
+        function hideGoal() {
+            splash.classList.remove("active");
+        }
+
+        function applyTeams(cfg) {
+            const root = document.documentElement;
+            if (cfg.home && cfg.home.primary_color) root.style.setProperty("--home-primary", cfg.home.primary_color);
+            if (cfg.away && cfg.away.primary_color) root.style.setProperty("--away-primary", cfg.away.primary_color);
+        }
+
+        fetch("/api/teams").then(r => r.json()).then(applyTeams).catch(() => {});
+        const ws = new SlapSocket();
+        ws.on("goal", showGoal);
+        ws.on("hide_goal", hideGoal);
+        ws.on("teams_update", applyTeams);
+
+        window.showGoalDemo = () => showGoal({
+            team: "home", number: "93", name: "FALCONS GOAL", assists: ["#24", "#79"], period: "2", time: "6:34", duration: 8000
+        });
+
+        window.addEventListener("message", (e) => {
+            if (!e.data) return;
+            if (e.data.type === "goal") showGoal(e.data.data);
+            else if (e.data.type === "hide_goal") hideGoal();
+            else if (e.data.type === "team_config") applyTeams(e.data.data);
+        });
+    </script>
+</body>
+</html>

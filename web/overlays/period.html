@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SLAP Period Summary</title>
+    <link rel="stylesheet" href="/css/overlays.css">
+    <script src="/js/slap-ws.js"></script>
+    <style>
+        .summary-grid {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            align-items: center;
+            gap: 24px;
+            margin-bottom: 22px;
+        }
+        .team-col {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+        .team-col img { width: 64px; height: 64px; object-fit: contain; }
+        .team-col .tname { font-size: 1.05rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+        .team-col .tscore { font-size: 3.4rem; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
+        .vs-divider { font-size: 0.9rem; font-weight: 800; color: #64748b; letter-spacing: 0.14em; }
+        .stat-rows { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 16px; }
+        .stat-row {
+            display: grid;
+            grid-template-columns: 72px 1fr 72px;
+            align-items: center;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+            padding: 8px 12px;
+            border-radius: 8px;
+            background: rgba(255,255,255,0.04);
+        }
+        .stat-row .val { font-size: 1.1rem; font-weight: 900; }
+        .stat-row .lbl { font-size: 0.78rem; font-weight: 800; color: #94a3b8; letter-spacing: 0.1em; text-transform: uppercase; }
+    </style>
+</head>
+<body>
+    <div class="overlay-canvas">
+        <div class="bc-card center-card" id="periodCard">
+            <div class="center-title" id="periodHeading">END OF PERIOD SUMMARY</div>
+            <div class="summary-grid">
+                <div class="team-col">
+                    <img id="homeLogo" src="/logos/home.svg" alt="">
+                    <div class="tname" id="homeName">HOME</div>
+                    <div class="tscore" id="homeScore">0</div>
+                </div>
+                <div class="vs-divider">FINAL / INTERMISSION</div>
+                <div class="team-col">
+                    <img id="awayLogo" src="/logos/away.svg" alt="">
+                    <div class="tname" id="awayName">AWAY</div>
+                    <div class="tscore" id="awayScore">0</div>
+                </div>
+            </div>
+            <div class="stat-rows">
+                <div class="stat-row">
+                    <span class="val" id="homeShots">0</span>
+                    <span class="lbl">Shots on Goal</span>
+                    <span class="val" id="awayShots">0</span>
+                </div>
+                <div class="stat-row">
+                    <span class="val" id="homePim">0</span>
+                    <span class="lbl">Active Penalties</span>
+                    <span class="val" id="awayPim">0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        const card = document.getElementById("periodCard");
+        let lastGame = null;
+        let hideTimer = null;
+
+        function ordinal(p) {
+            const s = String(p || "1").toUpperCase();
+            if (s === "1") return "END OF 1ST PERIOD";
+            if (s === "2") return "END OF 2ND PERIOD";
+            if (s === "3") return "END OF 3RD PERIOD";
+            if (s === "OT" || s === "4") return "OVERTIME SUMMARY";
+            return `PERIOD ${s} SUMMARY`;
+        }
+
+        const ws = new SlapSocket();
+        ws.on("teams_update", (t) => {
+            if (t.home) {
+                document.getElementById("homeName").textContent = t.home.short_name || t.home.name || "HOME";
+                if (t.home.logo) document.getElementById("homeLogo").src = t.home.logo;
+                if (t.home.primary_color) document.documentElement.style.setProperty("--home-primary", t.home.primary_color);
+            }
+            if (t.away) {
+                document.getElementById("awayName").textContent = t.away.short_name || t.away.name || "AWAY";
+                if (t.away.logo) document.getElementById("awayLogo").src = t.away.logo;
+                if (t.away.primary_color) document.documentElement.style.setProperty("--away-primary", t.away.primary_color);
+            }
+        });
+        ws.on("state_update", (s) => {
+            if (s && s.game) lastGame = s.game;
+        });
+        ws.on("period_summary", (d) => {
+            if (hideTimer) clearTimeout(hideTimer);
+            const g = lastGame || {};
+            document.getElementById("periodHeading").textContent = ordinal(d.period || g.period);
+            document.getElementById("homeScore").textContent = d.homeScore ?? g.home ?? 0;
+            document.getElementById("awayScore").textContent = d.awayScore ?? g.away ?? 0;
+            document.getElementById("homeShots").textContent = d.homeShots ?? g.home_shots ?? 0;
+            document.getElementById("awayShots").textContent = d.awayShots ?? g.away_shots ?? 0;
+            document.getElementById("homePim").textContent = d.homePenalties ?? (g.home_penalty_details ? g.home_penalty_details.length : 0);
+            document.getElementById("awayPim").textContent = d.awayPenalties ?? (g.away_penalty_details ? g.away_penalty_details.length : 0);
+            card.classList.add("active");
+            if (d.duration) hideTimer = setTimeout(() => card.classList.remove("active"), d.duration);
+        });
+        ws.on("hide_period_summary", () => card.classList.remove("active"));
+    </script>
+</body>
+</html>

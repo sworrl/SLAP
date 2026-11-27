@@ -1,0 +1,1699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SLAP v3.0 Broadcast Control Room</title>
+    <link rel="icon" type="image/webp" href="/img/favicon.webp">
+    <script src="/js/slap-ws.js"></script>
+    <script src="/js/arena-sfx.js"></script>
+    <style>
+        :root {
+            --bg: #050811;
+            --bg-elev: #0b1120;
+            --card: rgba(15, 23, 42, 0.86);
+            --card-border: rgba(148, 163, 184, 0.16);
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --cyan: #38bdf8;
+            --gold: #fbbf24;
+            --green: #22c55e;
+            --red: #ef4444;
+            --home-primary: #1d6ce0;
+            --home-secondary: #0f3f8f;
+            --away-primary: #dc2626;
+            --away-secondary: #8b1414;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background:
+                radial-gradient(circle at 15% 0%, rgba(29, 108, 224, 0.18), transparent 42%),
+                radial-gradient(circle at 85% 0%, rgba(220, 38, 38, 0.14), transparent 42%),
+                var(--bg);
+            color: var(--text);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
+        button, input, select { font-family: inherit; }
+
+        /* Sticky Command Header */
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 40;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            padding: 10px 20px;
+            background: rgba(5, 8, 17, 0.92);
+            backdrop-filter: blur(14px);
+            border-bottom: 1px solid var(--card-border);
+            flex-wrap: wrap;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .brand img {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            box-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
+        }
+        .brand-title {
+            font-size: 1.05rem;
+            font-weight: 900;
+            letter-spacing: 0.1em;
+        }
+        .ver-badge {
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: rgba(56, 189, 248, 0.16);
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            color: var(--cyan);
+        }
+        .pills {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 10px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: var(--muted);
+        }
+        .pill .dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #64748b;
+        }
+        .pill.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.12); }
+        .pill.ok .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+        .pill.warn { color: #fde68a; border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.12); }
+        .pill.warn .dot { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
+        .pill.info { color: #bae6fd; border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.12); }
+        .pill.info .dot { background: var(--cyan); }
+        .pill.err { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.14); }
+        .pill.err .dot { background: var(--red); }
+
+        .nav-tabs {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            background: rgba(255, 255, 255, 0.04);
+            padding: 4px;
+            border-radius: 10px;
+            border: 1px solid var(--card-border);
+        }
+        .tab-btn {
+            border: 0;
+            background: transparent;
+            color: var(--muted);
+            padding: 7px 14px;
+            border-radius: 7px;
+            font-size: 0.8rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            cursor: pointer;
+            transition: all 0.18s ease;
+        }
+        .tab-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+        .tab-btn.active {
+            background: linear-gradient(135deg, #0284c7, #1d4ed8);
+            color: #fff;
+            box-shadow: 0 4px 16px rgba(2, 132, 199, 0.35);
+        }
+
+        .top-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Buttons & Forms */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 7px 13px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--text);
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+            text-decoration: none;
+            transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+        }
+        .btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.25); }
+        .btn:active { transform: scale(0.97); }
+        .btn-primary { background: linear-gradient(135deg, #2563eb, #1d4ed8); border-color: rgba(59, 130, 246, 0.6); color: #fff; }
+        .btn-cyan { background: linear-gradient(135deg, #0891b2, #0284c7); border-color: rgba(56, 189, 248, 0.55); color: #fff; }
+        .btn-gold { background: linear-gradient(135deg, #f59e0b, #d97706); border-color: rgba(251, 191, 36, 0.65); color: #090d16; font-weight: 900; }
+        .btn-red { background: linear-gradient(135deg, #dc2626, #991b1b); border-color: rgba(239, 68, 68, 0.6); color: #fff; }
+        .btn-green { background: linear-gradient(135deg, #16a34a, #15803d); border-color: rgba(34, 197, 94, 0.6); color: #fff; }
+        .btn-sm { padding: 5px 9px; font-size: 0.72rem; border-radius: 6px; }
+
+        .input, select {
+            width: 100%;
+            padding: 8px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(5, 8, 17, 0.9);
+            color: var(--text);
+            font-size: 0.82rem;
+            outline: none;
+        }
+        .input:focus, select:focus { border-color: var(--cyan); }
+        label.lbl {
+            display: block;
+            font-size: 0.7rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--muted);
+            margin-bottom: 5px;
+        }
+
+        /* Main Container & Panels */
+        .container { max-width: 1440px; margin: 0 auto; padding: 18px 20px 40px; }
+        .tab-panel { display: none; animation: fadeIn 0.2s ease; }
+        .tab-panel.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 16px;
+            backdrop-filter: blur(12px);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+        }
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 14px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        }
+        .card-title {
+            font-size: 0.82rem;
+            font-weight: 900;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: #cbd5e1;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Monitor + Jumbotron Grid */
+        .top-grid {
+            display: grid;
+            grid-template-columns: 1.15fr 1fr;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+        @media (max-width: 1120px) { .top-grid { grid-template-columns: 1fr; } }
+
+        .stage-wrap {
+            position: relative;
+            border-radius: 10px;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #111c33 0%, #050811 100%);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            height: 210px;
+        }
+        .stage-wrap iframe {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            background: transparent;
+        }
+        .tally-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 9px;
+            border-radius: 6px;
+            font-size: 0.68rem;
+            font-weight: 900;
+            letter-spacing: 0.1em;
+        }
+        .tally-badge.on { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.6); }
+        .tally-badge.off { background: rgba(100, 116, 139, 0.2); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.35); }
+        .view-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+        .view-pill {
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--muted);
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .view-pill.active { background: rgba(56, 189, 248, 0.18); color: #fff; border-color: var(--cyan); }
+
+        /* Jumbotron */
+        .jumbo-grid {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            align-items: center;
+            gap: 14px;
+            text-align: center;
+        }
+        .jumbo-team {
+            padding: 12px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            position: relative;
+            overflow: hidden;
+        }
+        .jumbo-team.home { border-top: 3px solid var(--home-primary); }
+        .jumbo-team.away { border-top: 3px solid var(--away-primary); }
+        .jumbo-team img { width: 40px; height: 40px; object-fit: contain; margin-bottom: 4px; }
+        .jumbo-name { font-size: 0.85rem; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; }
+        .jumbo-score {
+            font-size: 3.1rem;
+            font-weight: 900;
+            line-height: 1.05;
+            font-variant-numeric: tabular-nums;
+            margin: 4px 0;
+            transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .jumbo-score.pop { transform: scale(1.25); color: var(--gold); }
+        .jumbo-sog { font-size: 0.75rem; color: var(--muted); font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; }
+
+        .jumbo-center { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 148px; }
+        .clock-big {
+            font-size: 2.35rem;
+            font-weight: 900;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0.04em;
+            color: #f8fafc;
+            text-shadow: 0 0 24px rgba(56, 189, 248, 0.35);
+        }
+        .clock-big.tenths { color: var(--gold); }
+        .period-pill {
+            padding: 3px 12px;
+            border-radius: 999px;
+            background: rgba(56, 189, 248, 0.16);
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            color: var(--cyan);
+            font-size: 0.72rem;
+            font-weight: 900;
+            letter-spacing: 0.1em;
+        }
+        .sog-bar-wrap { width: 100%; margin-top: 4px; }
+        .sog-bar {
+            height: 7px;
+            border-radius: 999px;
+            background: var(--away-primary);
+            overflow: hidden;
+            display: flex;
+        }
+        .sog-bar-home { background: var(--home-primary); transition: width 0.35s ease; }
+
+        .pen-strip {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 12px;
+        }
+        .pen-card {
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            font-size: 0.76rem;
+        }
+        .pen-card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+            font-weight: 800;
+            color: var(--muted);
+            font-size: 0.68rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+        }
+        .pp-badge {
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(251, 191, 36, 0.22);
+            border: 1px solid rgba(251, 191, 36, 0.65);
+            color: var(--gold);
+            font-weight: 900;
+            font-size: 0.65rem;
+            animation: ppPulse 1.3s infinite;
+        }
+        @keyframes ppPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+        .pen-slot {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 4px 6px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.04);
+            margin-top: 4px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* 3-column Control Deck */
+        .deck-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+        }
+        @media (max-width: 1120px) { .deck-grid { grid-template-columns: 1fr; } }
+
+        .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .mt8 { margin-top: 8px; }
+        .mt12 { margin-top: 12px; }
+
+        /* Replay Progress Bar */
+        .progress-track {
+            width: 100%;
+            height: 8px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.08);
+            overflow: hidden;
+            cursor: pointer;
+        }
+        .progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, var(--cyan), #2563eb);
+            transition: width 0.15s linear;
+        }
+
+        /* Protocol KPI + Byte Map */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+        @media (max-width: 1050px) { .kpi-grid { grid-template-columns: repeat(3, 1fr); } }
+        .kpi {
+            padding: 12px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .kpi-lbl { font-size: 0.66rem; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+        .kpi-val { font-size: 1.05rem; font-weight: 900; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+        .byte-map { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .byte-chip {
+            padding: 6px 9px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.04);
+            font-size: 0.72rem;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .byte-chip.k-home { border-color: rgba(56, 189, 248, 0.55); background: rgba(29, 108, 224, 0.16); }
+        .byte-chip.k-away { border-color: rgba(239, 68, 68, 0.55); background: rgba(220, 38, 38, 0.16); }
+        .byte-chip.k-clock { border-color: rgba(34, 197, 94, 0.55); background: rgba(34, 197, 94, 0.14); }
+        .byte-chip.k-penalty { border-color: rgba(251, 191, 36, 0.55); background: rgba(251, 191, 36, 0.14); }
+        .byte-chip.k-framing, .byte-chip.k-extra { border-color: rgba(148, 163, 184, 0.4); opacity: 0.85; }
+        .byte-chip .off { font-size: 0.62rem; color: var(--muted); font-family: monospace; }
+        .byte-chip .val { font-weight: 900; color: #fff; font-family: monospace; }
+
+        .mono-box {
+            background: #03060d;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+            font-size: 0.76rem;
+            color: #93c5fd;
+            word-break: break-all;
+            min-height: 54px;
+        }
+        table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+        th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+        th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+
+        /* Overlays Grid */
+        .overlays-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+        @media (max-width: 1120px) { .overlays-grid { grid-template-columns: 1fr 1fr; } }
+        @media (max-width: 720px) { .overlays-grid { grid-template-columns: 1fr; } }
+
+        /* Full-stage Dashboard Goal Celebration Overlay */
+        .goal-stage {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            background: radial-gradient(circle at center, rgba(29, 108, 224, 0.38), rgba(3, 6, 14, 0.92));
+        }
+        .goal-stage.away {
+            background: radial-gradient(circle at center, rgba(220, 38, 38, 0.42), rgba(3, 6, 14, 0.92));
+        }
+        .goal-stage.active { opacity: 1; }
+        .goal-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+        .goal-stage-top {
+            position: absolute;
+            top: 0; left: 0; right: 0; height: 8px;
+            background: linear-gradient(90deg, #ef4444, #fbbf24, #ef4444, #fbbf24);
+            background-size: 200% 100%;
+        }
+        .goal-stage-box {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            padding: 28px 48px;
+            border-radius: 18px;
+            background: rgba(8, 12, 24, 0.9);
+            border: 1px solid rgba(251, 191, 36, 0.6);
+            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+        }
+        .goal-stage-title {
+            font-size: 4.5rem;
+            font-weight: 900;
+            letter-spacing: 0.14em;
+            background: linear-gradient(180deg, #fffbeb 0%, #fbbf24 55%, #d97706 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .goal-stage-sub { font-size: 1.5rem; font-weight: 900; letter-spacing: 0.06em; margin-top: 6px; }
+        .goal-stage-meta { font-size: 0.95rem; color: #cbd5e1; margin-top: 8px; font-weight: 700; letter-spacing: 0.08em; }
+
+        /* Toast notifications */
+        .toast-stack {
+            position: fixed;
+            bottom: 18px;
+            right: 18px;
+            z-index: 90;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .toast {
+            padding: 10px 14px;
+            border-radius: 10px;
+            background: rgba(10, 15, 28, 0.96);
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            color: #f8fafc;
+            font-size: 0.8rem;
+            font-weight: 700;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+            animation: fadeIn 0.2s ease;
+        }
+        .toast.err { border-color: rgba(239, 68, 68, 0.65); color: #fca5a5; }
+
+        .team-preview-banner {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 14px;
+            border-radius: 10px;
+            margin-bottom: 12px;
+            color: #fff;
+            font-weight: 900;
+            letter-spacing: 0.06em;
+        }
+        .team-preview-banner img { width: 38px; height: 38px; object-fit: contain; }
+    </style>
+</head>
+<body>
+    <!-- Full-stage Goal Fanfare Canvas -->
+    <div class="goal-stage" id="goalStage">
+        <div class="goal-stage-top"></div>
+        <canvas id="goalStageCanvas"></canvas>
+        <div class="goal-stage-box">
+            <div class="goal-stage-title">GOAL!</div>
+            <div class="goal-stage-sub" id="goalStageSub">HOME TEAM SCORES</div>
+            <div class="goal-stage-meta" id="goalStageMeta">#19 &middot; 1ST PERIOD</div>
+        </div>
+    </div>
+
+    <div class="toast-stack" id="toastStack"></div>
+
+    <!-- Top Command Header -->
+    <header class="topbar">
+        <div class="brand">
+            <img src="/img/SLAP_icon.webp" alt="">
+            <span class="brand-title">SLAP</span>
+            <span class="ver-badge">RUST v3.0</span>
+        </div>
+
+        <div class="pills">
+            <span class="pill" id="wsPill"><span class="dot"></span><span>WS CONNECTING</span></span>
+            <span class="pill" id="inputPill"><span class="dot"></span><span>INPUT: IDLE</span></span>
+            <span class="pill info" id="protoPill"><span class="dot"></span><span>MP-70: AUTO</span></span>
+            <span class="pill" id="casparPill"><span class="dot"></span><span>CASPAR: OFF</span></span>
+        </div>
+
+        <nav class="nav-tabs">
+            <button class="tab-btn active" data-tab="live" onclick="switchTab('live')">Live Ops</button>
+            <button class="tab-btn" data-tab="overlays" onclick="switchTab('overlays')">Overlays</button>
+            <button class="tab-btn" data-tab="teams" onclick="switchTab('teams')">Teams &amp; Rosters</button>
+            <button class="tab-btn" data-tab="protocol" onclick="switchTab('protocol')">Protocol Lab</button>
+            <button class="tab-btn" data-tab="outputs" onclick="switchTab('outputs')">Outputs &amp; DB</button>
+        </nav>
+
+        <div class="top-actions">
+            <button class="btn btn-sm" id="sfxBtn" onclick="toggleSfx()">SFX: OFF</button>
+            <button class="btn btn-sm btn-green" id="bugBtn" onclick="toggleBug()">Bug: ON AIR</button>
+            <a class="btn btn-sm" href="/docs">Docs</a>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- TAB 1: LIVE OPS -->
+        <section class="tab-panel active" id="tab-live">
+            <div class="top-grid">
+                <!-- Monitor Stage -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                            Broadcast Monitor Stage
+                        </div>
+                        <span class="tally-badge on" id="stageTally">ON AIR</span>
+                    </div>
+                    <div class="stage-wrap">
+                        <iframe id="monitorFrame" src="/scorebug"></iframe>
+                    </div>
+                    <div class="view-pills" id="stageSwitchers">
+                        <button class="view-pill active" onclick="setStageView('/scorebug', this)">Scorebug</button>
+                        <button class="view-pill" onclick="setStageView('/overlay/goal', this)">Goal Splash</button>
+                        <button class="view-pill" onclick="setStageView('/overlay/powerplay', this)">Power Play</button>
+                        <button class="view-pill" onclick="setStageView('/overlay/penalty', this)">Penalty Box</button>
+                        <button class="view-pill" onclick="setStageView('/overlay/intro', this)">Intro Card</button>
+                        <button class="view-pill" onclick="setStageView('/overlay/stars', this)">Three Stars</button>
+                    </div>
+                </div>
+
+                <!-- Jumbotron Telemetry -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">Live Jumbotron Telemetry</div>
+                        <div class="row">
+                            <button class="btn btn-sm" onclick="fireHorn('goal')">Goal Horn</button>
+                            <button class="btn btn-sm" onclick="fireHorn('pp')">PP Stinger</button>
+                            <button class="btn btn-sm" onclick="fireHorn('buzzer')">Buzzer</button>
+                        </div>
+                    </div>
+
+                    <div class="jumbo-grid">
+                        <div class="jumbo-team home">
+                            <img id="jHomeLogo" src="/logos/home.svg" alt="">
+                            <div class="jumbo-name" id="jHomeName">HOME</div>
+                            <div class="jumbo-score" id="jHomeScore">0</div>
+                            <div class="jumbo-sog">
+                                <span>SOG <strong id="jHomeShots">0</strong></span>
+                                <button class="btn btn-sm" onclick="bumpShot('home')">+1</button>
+                            </div>
+                        </div>
+
+                        <div class="jumbo-center">
+                            <span class="period-pill" id="jPeriod">PERIOD 1</span>
+                            <div class="clock-big" id="jClock">20:00</div>
+                            <div style="font-size:0.72rem;color:var(--muted);font-weight:800;">SHOT CLOCK: <span id="jShotClock" style="color:#fff;">--</span></div>
+                            <div class="sog-bar-wrap">
+                                <div class="sog-bar"><div class="sog-bar-home" id="jSogBar" style="width:50%;"></div></div>
+                            </div>
+                        </div>
+
+                        <div class="jumbo-team away">
+                            <img id="jAwayLogo" src="/logos/away.svg" alt="">
+                            <div class="jumbo-name" id="jAwayName">AWAY</div>
+                            <div class="jumbo-score" id="jAwayScore">0</div>
+                            <div class="jumbo-sog">
+                                <span>SOG <strong id="jAwayShots">0</strong></span>
+                                <button class="btn btn-sm" onclick="bumpShot('away')">+1</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="pen-strip">
+                        <div class="pen-card">
+                            <div class="pen-card-head">
+                                <span>Home Penalty Box</span>
+                                <span class="pp-badge" id="awayPpFlag" style="display:none;">AWAY POWER PLAY</span>
+                            </div>
+                            <div id="jHomePens"><div style="color:var(--muted);">No active penalties</div></div>
+                        </div>
+                        <div class="pen-card">
+                            <div class="pen-card-head">
+                                <span>Away Penalty Box</span>
+                                <span class="pp-badge" id="homePpFlag" style="display:none;">HOME POWER PLAY</span>
+                            </div>
+                            <div id="jAwayPens"><div style="color:var(--muted);">No active penalties</div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3-Card Control Deck -->
+            <div class="deck-grid">
+                <!-- Card 1: Score / Goal / Clock / Penalties -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">Score, Fanfare &amp; Manual Overrides</div>
+                    </div>
+                    <div class="grid2">
+                        <button class="btn btn-primary" onclick="apiPost('/api/goal', {side:'home'})">+1 Home Goal</button>
+                        <button class="btn btn-red" onclick="apiPost('/api/goal', {side:'away'})">+1 Away Goal</button>
+                        <button class="btn btn-gold" onclick="triggerFanfare('home')">Home Fanfare</button>
+                        <button class="btn btn-gold" onclick="triggerFanfare('away')">Away Fanfare</button>
+                    </div>
+                    <div class="grid2 mt12">
+                        <div>
+                            <label class="lbl">Clock Override</label>
+                            <input class="input" id="mClock" value="20:00">
+                        </div>
+                        <div>
+                            <label class="lbl">Period</label>
+                            <select id="mPeriod">
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3</option>
+                                <option value="OT">OT</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row mt8">
+                        <button class="btn btn-cyan" onclick="applyManualClock()">Apply Clock / Period</button>
+                        <button class="btn" onclick="addPen('home', 120)">+2m Home Pen</button>
+                        <button class="btn" onclick="addPen('away', 120)">+2m Away Pen</button>
+                        <button class="btn" onclick="clearPens()">Clear Pen</button>
+                    </div>
+                </div>
+
+                <!-- Card 2: Serial Port & MP-70 Protocol Mode -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">MP-70 Serial &amp; Protocol Mode</div>
+                        <button class="btn btn-sm" onclick="refreshPorts()">Refresh Ports</button>
+                    </div>
+                    <div class="grid2">
+                        <div>
+                            <label class="lbl">Serial Port</label>
+                            <select id="sPort"></select>
+                        </div>
+                        <div>
+                            <label class="lbl">Baudrate</label>
+                            <select id="sBaud">
+                                <option value="9600">9600 (MP-70 Standard)</option>
+                                <option value="19200">19200</option>
+                                <option value="38400">38400</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mt8">
+                        <label class="lbl">Protocol Variant Selector</label>
+                        <select id="sProto" onchange="setProtocolMode(this.value)">
+                            <option value="auto">Auto-Detect (Recommended - handles 55B &amp; 57B)</option>
+                            <option value="mp70_hockey_57">MP-70 57-Byte (Sept 2026 Live Unit)</option>
+                            <option value="mp70_hockey_55">MP-70 55-Byte (PDF Ver. 3.08d / Feb Unit)</option>
+                            <option value="mp70_legacy_80">MP-70 Extended (&gt;=80B Legacy)</option>
+                            <option value="ascii">ASCII Text Fallback</option>
+                        </select>
+                    </div>
+                    <div class="row mt12">
+                        <button class="btn btn-green" onclick="connectSerial()">Connect Serial</button>
+                        <button class="btn" onclick="apiPost('/api/serial/disconnect', {})">Disconnect</button>
+                        <button class="btn btn-primary" onclick="apiPost('/api/simulator/start', {})">Start Sim</button>
+                        <button class="btn" onclick="apiPost('/api/simulator/stop', {})">Stop Sim</button>
+                    </div>
+                </div>
+
+                <!-- Card 3: Capture File Replay Deck -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">Capture File Replay Deck</div>
+                        <button class="btn btn-sm" onclick="document.getElementById('replayUploadInput').click()">Upload .log/.bin</button>
+                        <input type="file" id="replayUploadInput" accept=".log,.bin,.txt" style="display:none" onchange="uploadReplayFile(this)">
+                    </div>
+                    <div>
+                        <label class="lbl">Capture File</label>
+                        <select id="replaySelect"></select>
+                    </div>
+                    <div class="row mt8">
+                        <button class="btn btn-green" onclick="startReplayCmd(false)">Play</button>
+                        <button class="btn btn-cyan" onclick="startReplayCmd(true)">Jump to Action</button>
+                        <button class="btn" id="pauseReplayBtn" onclick="togglePauseReplay()">Pause</button>
+                        <button class="btn btn-red" onclick="apiPost('/api/serial/replay/stop', {})">Stop</button>
+                    </div>
+                    <div class="row mt8">
+                        <span style="font-size:0.72rem;color:var(--muted);font-weight:800;">SPEED:</span>
+                        <button class="btn btn-sm" onclick="setSpeed(0.5)">0.5x</button>
+                        <button class="btn btn-sm" onclick="setSpeed(1)">1x</button>
+                        <button class="btn btn-sm" onclick="setSpeed(2)">2x</button>
+                        <button class="btn btn-sm" onclick="setSpeed(5)">5x</button>
+                        <button class="btn btn-sm" onclick="setSpeed(10)">10x</button>
+                    </div>
+                    <div class="mt12">
+                        <div class="progress-track" onclick="seekClick(event)">
+                            <div class="progress-fill" id="replayProgress"></div>
+                        </div>
+                        <div class="row mt8" style="justify-content:space-between;font-size:0.74rem;color:var(--muted);font-variant-numeric:tabular-nums;">
+                            <span id="replayFrameInfo">Frame 0 / 0</span>
+                            <span id="replayProtoBadge">Detected: idle</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: OVERLAYS -->
+        <section class="tab-panel" id="tab-overlays">
+            <div class="overlays-grid" id="overlaysContainer">
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Goal Celebration Splash</div><button class="btn btn-sm" onclick="previewUrl('/overlay/goal')">Stage</button></div>
+                    <div class="grid2">
+                        <select id="ovGoalTeam"><option value="home">Home</option><option value="away">Away</option></select>
+                        <input class="input" id="ovGoalNum" value="19" placeholder="#">
+                    </div>
+                    <input class="input mt8" id="ovGoalName" value="J. TORRES" placeholder="Scorer Name">
+                    <div class="row mt8">
+                        <button class="btn btn-gold" onclick="showOverlay('goal')">Trigger Goal</button>
+                        <button class="btn" onclick="apiPost('/api/overlay/goal/hide', {})">Hide</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Power Play Bug</div><button class="btn btn-sm" onclick="previewUrl('/overlay/powerplay')">Stage</button></div>
+                    <div class="grid2">
+                        <select id="ovPpTeam"><option value="home">Home</option><option value="away">Away</option></select>
+                        <input class="input" id="ovPpDur" type="number" value="120" placeholder="Seconds">
+                    </div>
+                    <div class="row mt8">
+                        <button class="btn btn-gold" onclick="showOverlay('powerplay')">Show PP</button>
+                        <button class="btn" onclick="apiPost('/api/overlay/powerplay/hide', {})">Hide</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Player Lower Third</div><button class="btn btn-sm" onclick="previewUrl('/overlay/player')">Stage</button></div>
+                    <div class="grid2">
+                        <select id="ovPlTeam"><option value="home">Home</option><option value="away">Away</option></select>
+                        <input class="input" id="ovPlNum" value="24" placeholder="#">
+                    </div>
+                    <input class="input mt8" id="ovPlName" value="M. CHEN" placeholder="Player Name">
+                    <div class="row mt8">
+                        <button class="btn btn-primary" onclick="showOverlay('player')">Show Card</button>
+                        <button class="btn" onclick="apiPost('/api/overlay/player/hide', {})">Hide</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Game Intro Matchup</div><button class="btn btn-sm" onclick="previewUrl('/overlay/intro')">Stage</button></div>
+                    <input class="input" id="ovIntroVenue" value="FRIDAY NIGHT HOCKEY">
+                    <div class="row mt8">
+                        <button class="btn btn-primary" onclick="showOverlay('intro')">Show Intro</button>
+                        <button class="btn" onclick="apiPost('/api/overlay/intro/hide', {})">Hide</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Period Summary</div><button class="btn btn-sm" onclick="previewUrl('/overlay/period')">Stage</button></div>
+                    <div class="row mt8">
+                        <button class="btn btn-primary" onclick="apiPost('/api/overlay/period', {duration: 10000})">Show Summary</button>
+                        <button class="btn" onclick="apiPost('/api/overlay/period/hide', {})">Hide</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Three Stars of the Game</div><button class="btn btn-sm" onclick="previewUrl('/overlay/stars')">Stage</button></div>
+                    <div class="row mt8">
+                        <button class="btn btn-gold" onclick="showOverlay('stars')">Show Three Stars</button>
+                        <button class="btn" onclick="apiPost('/api/overlay/stars/hide', {})">Hide</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Goalie Card</div><button class="btn btn-sm" onclick="previewUrl('/overlay/goalie')">Stage</button></div>
+                    <div class="grid2">
+                        <input class="input" id="ovGNum" value="31" placeholder="#">
+                        <input class="input" id="ovGName" value="S. MILLER" placeholder="Name">
+                    </div>
+                    <div class="row mt8">
+                        <button class="btn btn-primary" onclick="showOverlay('goalie')">Show Goalie</button>
+                        <button class="btn" onclick="apiPost('/api/overlay/goalie/hide', {})">Hide</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Replay Bug &amp; Ticker</div><button class="btn btn-sm" onclick="previewUrl('/overlay/replay')">Stage</button></div>
+                    <input class="input" id="ovTickerTxt" value="LIVE FEED VIA MP-70 RS-232 · SHOTS AND PENALTIES TRACKED AUTOMATICALLY">
+                    <div class="row mt8">
+                        <button class="btn btn-red" onclick="apiPost('/api/overlay/replay', {text:'INSTANT REPLAY'})">Replay On</button>
+                        <button class="btn" onclick="apiPost('/api/overlay/replay/hide', {})">Replay Off</button>
+                        <button class="btn btn-cyan" onclick="showOverlay('ticker')">Ticker On</button>
+                        <button class="btn" onclick="apiPost('/api/overlay/ticker/hide', {})">Ticker Off</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">OBS Browser Source URLs</div></div>
+                    <div id="overlayUrlList" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:auto;"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: TEAMS & ROSTERS -->
+        <section class="tab-panel" id="tab-teams">
+            <div class="grid2" style="gap:16px;">
+                <!-- Home Team -->
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Home Team Branding &amp; Roster</div></div>
+                    <div class="team-preview-banner" id="tHomeBanner" style="background:linear-gradient(135deg, var(--home-primary), var(--home-secondary));">
+                        <img id="tHomePrevLogo" src="/logos/home.svg" alt="">
+                        <span id="tHomePrevName">HOME TEAM</span>
+                    </div>
+                    <div class="grid2">
+                        <div><label class="lbl">Full Name</label><input class="input" id="tHomeName"></div>
+                        <div><label class="lbl">Short Tag</label><input class="input" id="tHomeShort"></div>
+                        <div><label class="lbl">Primary Color</label><input class="input" type="color" id="tHomePrim" style="height:36px;padding:2px;"></div>
+                        <div><label class="lbl">Secondary Color</label><input class="input" type="color" id="tHomeSec" style="height:36px;padding:2px;"></div>
+                    </div>
+                    <div class="row mt8">
+                        <select id="tHomeLogo" style="flex:1;"></select>
+                        <button class="btn btn-primary" onclick="saveTeams()">Save Teams</button>
+                    </div>
+                    <div class="mt12">
+                        <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+                            <span class="lbl" style="margin:0;">Add Player</span>
+                        </div>
+                        <div class="row">
+                            <input class="input" id="addHNum" placeholder="#" style="width:60px;">
+                            <input class="input" id="addHName" placeholder="Name" style="flex:1;">
+                            <input class="input" id="addHPos" placeholder="Pos" value="F" style="width:60px;">
+                            <button class="btn btn-green btn-sm" onclick="addPlayer('home')">Add</button>
+                        </div>
+                        <table class="mt8">
+                            <thead><tr><th>#</th><th>Player</th><th>Pos</th><th>G</th><th>A</th><th>Actions</th></tr></thead>
+                            <tbody id="rosterHomeBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Away Team -->
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">Away Team Branding &amp; Roster</div>
+                        <button class="btn btn-sm" onclick="document.getElementById('logoUploadInput').click()">Upload Logo</button>
+                        <input type="file" id="logoUploadInput" accept=".svg,.png,.webp,.jpg" style="display:none" onchange="uploadLogoFile(this)">
+                    </div>
+                    <div class="team-preview-banner" id="tAwayBanner" style="background:linear-gradient(135deg, var(--away-primary), var(--away-secondary));">
+                        <img id="tAwayPrevLogo" src="/logos/away.svg" alt="">
+                        <span id="tAwayPrevName">AWAY TEAM</span>
+                    </div>
+                    <div class="grid2">
+                        <div><label class="lbl">Full Name</label><input class="input" id="tAwayName"></div>
+                        <div><label class="lbl">Short Tag</label><input class="input" id="tAwayShort"></div>
+                        <div><label class="lbl">Primary Color</label><input class="input" type="color" id="tAwayPrim" style="height:36px;padding:2px;"></div>
+                        <div><label class="lbl">Secondary Color</label><input class="input" type="color" id="tAwaySec" style="height:36px;padding:2px;"></div>
+                    </div>
+                    <div class="row mt8">
+                        <select id="tAwayLogo" style="flex:1;"></select>
+                        <button class="btn btn-red" onclick="saveTeams()">Save Teams</button>
+                    </div>
+                    <div class="mt12">
+                        <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+                            <span class="lbl" style="margin:0;">Add Player</span>
+                            <button class="btn btn-sm" onclick="apiPost('/api/roster/reset', {})">Reset Season Stats</button>
+                        </div>
+                        <div class="row">
+                            <input class="input" id="addANum" placeholder="#" style="width:60px;">
+                            <input class="input" id="addAName" placeholder="Name" style="flex:1;">
+                            <input class="input" id="addAPos" placeholder="Pos" value="F" style="width:60px;">
+                            <button class="btn btn-green btn-sm" onclick="addPlayer('away')">Add</button>
+                        </div>
+                        <table class="mt8">
+                            <thead><tr><th>#</th><th>Player</th><th>Pos</th><th>G</th><th>A</th><th>Actions</th></tr></thead>
+                            <tbody id="rosterAwayBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 4: PROTOCOL LAB -->
+        <section class="tab-panel" id="tab-protocol">
+            <div class="kpi-grid">
+                <div class="kpi"><div class="kpi-lbl">Configured Mode</div><div class="kpi-val" id="pCfgMode">auto</div></div>
+                <div class="kpi"><div class="kpi-lbl">Detected Variant</div><div class="kpi-val" id="pDetVar">waiting</div></div>
+                <div class="kpi"><div class="kpi-lbl">Lock State</div><div class="kpi-val" id="pLock">Scanning</div></div>
+                <div class="kpi"><div class="kpi-lbl">Frames / Sec</div><div class="kpi-val" id="pFps">0.0</div></div>
+                <div class="kpi"><div class="kpi-lbl">Frames (C / H / Err)</div><div class="kpi-val" id="pCounts">0 / 0 / 0</div></div>
+                <div class="kpi"><div class="kpi-lbl">Bytes Processed</div><div class="kpi-val" id="pBytes">0</div></div>
+            </div>
+
+            <div class="top-grid">
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">MP-70 H-Frame Wire Byte Map</div>
+                        <div class="row">
+                            <button class="btn btn-sm btn-green" id="recStartBtn" onclick="startRec()">Record .bin</button>
+                            <button class="btn btn-sm btn-red" id="recStopBtn" onclick="stopRec()">Stop Rec</button>
+                        </div>
+                    </div>
+                    <div class="byte-map" id="hByteMap">Waiting for H-frame...</div>
+                    <div class="card-title mt12" style="font-size:0.74rem;">MP-70 C-Frame (Clock) Wire Map</div>
+                    <div class="byte-map" id="cByteMap">Waiting for C-frame...</div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">Real-time Frame Rate Sparkline</div></div>
+                    <canvas id="fpsChart" width="560" height="120" style="width:100%;height:120px;background:#03060d;border-radius:8px;border:1px solid rgba(255,255,255,0.08);"></canvas>
+                    <label class="lbl mt12">Latest Raw Hex Packet</label>
+                    <div class="mono-box" id="rawHexBox">--</div>
+                    <label class="lbl mt8">Latest Raw ASCII</label>
+                    <div class="mono-box" id="rawAsciiBox">--</div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><div class="card-title">Live Decoded Frame Stream</div></div>
+                <div style="max-height:260px;overflow:auto;">
+                    <table>
+                        <thead><tr><th>Time</th><th>Type</th><th>Length</th><th>Variant</th><th>Decoded Summary</th></tr></thead>
+                        <tbody id="frameStreamBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 5: OUTPUTS & DB -->
+        <section class="tab-panel" id="tab-outputs">
+            <div class="deck-grid">
+                <div class="card">
+                    <div class="card-header"><div class="card-title">CasparCG AMCP Output</div></div>
+                    <div id="casparInfo" style="font-size:0.84rem;color:var(--muted);margin-bottom:12px;">Status: Disconnected</div>
+                    <div class="row">
+                        <button class="btn btn-green" onclick="apiPost('/api/caspar/connect', {})">Connect CasparCG</button>
+                        <button class="btn" onclick="apiPost('/api/caspar/disconnect', {})">Disconnect</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><div class="card-title">System Runtime</div></div>
+                    <div id="sysRuntime" style="font-size:0.82rem;line-height:1.7;color:var(--muted);">Loading...</div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">Season Point Leaders</div>
+                        <button class="btn btn-sm" onclick="loadOutputsTab()">Refresh</button>
+                    </div>
+                    <table>
+                        <thead><tr><th>Team</th><th>#</th><th>Player</th><th>G</th><th>A</th><th>PTS</th></tr></thead>
+                        <tbody id="leadersBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card mt12">
+                <div class="card-header">
+                    <div class="card-title">SQLite Recorded Games</div>
+                    <button class="btn btn-sm btn-primary" onclick="createNewGame()">Start New Game Log</button>
+                </div>
+                <table>
+                    <thead><tr><th>ID</th><th>Away</th><th>Home</th><th>Score</th><th>Period</th><th>Status</th><th>Date</th></tr></thead>
+                    <tbody id="gamesBody"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        let latestState = null;
+        let latestTeams = null;
+        let bugVisible = true;
+        let replayState = { active: false, paused: false, current_frame: 0, total_frames: 0 };
+        let fpsHistory = new Array(50).fill(0);
+        let prevHomeScore = null;
+        let prevAwayScore = null;
+
+        function toast(msg, isErr = false) {
+            const stack = document.getElementById("toastStack");
+            const el = document.createElement("div");
+            el.className = "toast" + (isErr ? " err" : "");
+            el.textContent = msg;
+            stack.appendChild(el);
+            setTimeout(() => el.remove(), 3400);
+        }
+
+        async function apiPost(url, body = {}) {
+            try {
+                const res = await fetch(url, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    toast(data.error || `Request failed (${res.status})`, true);
+                }
+                return data;
+            } catch (e) {
+                toast("Network error: " + e.message, true);
+                return null;
+            }
+        }
+
+        function switchTab(tabName) {
+            document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+            document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabName}`));
+            if (window.location.hash !== `#${tabName}`) {
+                history.replaceState(null, "", `#${tabName}`);
+            }
+            if (tabName === "protocol") pollSerialData();
+            if (tabName === "outputs") loadOutputsTab();
+        }
+        window.addEventListener("hashchange", () => {
+            const h = window.location.hash.replace("#", "");
+            if (["live", "overlays", "teams", "protocol", "outputs"].includes(h)) switchTab(h);
+        });
+
+        function setStageView(path, btn) {
+            document.getElementById("monitorFrame").src = path;
+            if (btn) {
+                document.querySelectorAll(".view-pill").forEach(p => p.classList.remove("active"));
+                btn.classList.add("active");
+            }
+        }
+        function previewUrl(path) {
+            switchTab("live");
+            document.getElementById("monitorFrame").src = path;
+        }
+
+        function toggleSfx() {
+            const on = window.arenaSfx.toggle();
+            const btn = document.getElementById("sfxBtn");
+            btn.textContent = `SFX: ${on ? "ON" : "OFF"}`;
+            btn.className = "btn btn-sm " + (on ? "btn-gold" : "");
+        }
+        function fireHorn(kind) {
+            if (kind === "goal") window.arenaSfx.playGoalHorn(true);
+            else if (kind === "pp") window.arenaSfx.playPowerPlayStinger(true);
+            else window.arenaSfx.playBuzzer(true);
+            apiPost("/api/horn", { kind });
+        }
+        async function toggleBug() {
+            await apiPost(bugVisible ? "/api/bug/hide" : "/api/bug/show", {});
+        }
+
+        // Full-stage Goal Fanfare Canvas inside Control Room
+        let stageAnim = null;
+        let stageParticles = [];
+        function playGoalStage(d) {
+            const stage = document.getElementById("goalStage");
+            const canvas = document.getElementById("goalStageCanvas");
+            const ctx = canvas.getContext("2d");
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            stage.className = "goal-stage active " + (d.team === "away" ? "away" : "home");
+            const tName = d.team === "away"
+                ? (latestTeams?.away?.name || "AWAY")
+                : (latestTeams?.home?.name || "HOME");
+            document.getElementById("goalStageSub").textContent = `${tName} SCORE!`;
+            document.getElementById("goalStageMeta").textContent = `#${d.number || "00"} ${d.name || ""} · P${d.period || "1"} ${d.time || ""}`;
+
+            const color = d.team === "away"
+                ? (latestTeams?.away?.primary_color || "#ef4444")
+                : (latestTeams?.home?.primary_color || "#38bdf8");
+            const palette = [color, "#fbbf24", "#ffffff", "#38bdf8"];
+            stageParticles = [];
+            for (let i = 0; i < 140; i++) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 4 + Math.random() * 14;
+                stageParticles.push({
+                    x: canvas.width / 2, y: canvas.height / 2,
+                    vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 2,
+                    s: 3 + Math.random() * 6, c: palette[i % palette.length], a: 1
+                });
+            }
+            if (!stageAnim) {
+                const tick = () => {
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    let any = false;
+                    for (const p of stageParticles) {
+                        if (p.a <= 0.02) continue;
+                        any = true;
+                        p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.a -= 0.012;
+                        ctx.globalAlpha = Math.max(0, p.a);
+                        ctx.fillStyle = p.c;
+                        ctx.fillRect(p.x, p.y, p.s * 1.4, p.s * 0.8);
+                    }
+                    if (any) stageAnim = requestAnimationFrame(tick);
+                    else { stageAnim = null; ctx.clearRect(0, 0, canvas.width, canvas.height); }
+                };
+                stageAnim = requestAnimationFrame(tick);
+            }
+            window.arenaSfx.playGoalHorn(false);
+            setTimeout(() => stage.classList.remove("active"), 3800);
+        }
+
+        function triggerFanfare(team) {
+            apiPost("/api/overlay/goal", {
+                team,
+                number: team === "home" ? "19" : "91",
+                name: team === "home" ? "HOME SCORER" : "VISITOR SCORER",
+                duration: 4500
+            });
+        }
+
+        function bumpShot(side) {
+            const g = latestState?.game || {};
+            const key = side === "home" ? "home_shots" : "away_shots";
+            apiPost("/api/state", { [key]: (g[key] || 0) + 1 });
+        }
+
+        function applyManualClock() {
+            apiPost("/api/state", {
+                clock: document.getElementById("mClock").value.trim(),
+                period: document.getElementById("mPeriod").value
+            });
+            toast("Manual clock/period applied");
+        }
+        function addPen(side, duration) {
+            apiPost("/api/penalty", { side, duration });
+        }
+        function clearPens() {
+            apiPost("/api/penalty/clear", { side: "both" });
+        }
+
+        // Serial, Protocol & Replay
+        async function refreshPorts() {
+            const res = await fetch("/api/serial/ports");
+            const data = await res.json();
+            const sel = document.getElementById("sPort");
+            const prev = sel.value;
+            const ports = data.ports || [];
+            sel.innerHTML = ports.length
+                ? ports.map(p => `<option value="${p.device || p}">${p.device || p} ${p.description ? "(" + p.description + ")" : ""}</option>`).join("")
+                : `<option value="">No serial ports detected</option>`;
+            if (prev) sel.value = prev;
+        }
+        async function setProtocolMode(mode) {
+            const d = await apiPost("/api/serial/protocol", { mode });
+            if (d && d.status === "ok") toast(`Protocol mode: ${d.label || mode}`);
+            pollSerialData();
+        }
+        function connectSerial() {
+            apiPost("/api/serial/connect", {
+                port: document.getElementById("sPort").value,
+                baudrate: parseInt(document.getElementById("sBaud").value, 10),
+                protocol_mode: document.getElementById("sProto").value
+            });
+        }
+
+        async function loadReplays() {
+            const res = await fetch("/api/serial/replays");
+            const data = await res.json();
+            const sel = document.getElementById("replaySelect");
+            const files = data.files || [];
+            sel.innerHTML = files.map(f => `<option value="${f.name}">${f.name} (${f.source}, ${(f.size/1024).toFixed(1)} KB)</option>`).join("");
+        }
+        async function uploadReplayFile(input) {
+            if (!input.files.length) return;
+            const fd = new FormData();
+            fd.append("file", input.files[0]);
+            const res = await fetch("/api/serial/replay/upload", { method: "POST", body: fd });
+            const d = await res.json();
+            if (res.ok) { toast(`Uploaded ${d.name}`); await loadReplays(); document.getElementById("replaySelect").value = d.name; }
+            else toast(d.error || "Upload failed", true);
+        }
+        function startReplayCmd(jump) {
+            const file = document.getElementById("replaySelect").value || "mp70_57byte_live.log";
+            apiPost("/api/serial/replay/start", {
+                file,
+                speed: 1.0,
+                loop: true,
+                jump_to_action: jump,
+                paused: false,
+                protocol_mode: document.getElementById("sProto").value
+            });
+        }
+        function togglePauseReplay() {
+            apiPost("/api/serial/replay/pause", { paused: !replayState.paused });
+        }
+        function setSpeed(speed) {
+            apiPost("/api/serial/replay/speed", { speed });
+        }
+        function seekClick(e) {
+            if (!replayState.total_frames) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const frame = Math.floor(ratio * replayState.total_frames);
+            apiPost("/api/serial/replay/seek", { frame });
+        }
+
+        // Overlays & Teams & Outputs
+        function showOverlay(name) {
+            if (name === "goal") {
+                apiPost("/api/overlay/goal", {
+                    team: document.getElementById("ovGoalTeam").value,
+                    number: document.getElementById("ovGoalNum").value,
+                    name: document.getElementById("ovGoalName").value,
+                    duration: 5000
+                });
+            } else if (name === "powerplay") {
+                apiPost("/api/overlay/powerplay", {
+                    team: document.getElementById("ovPpTeam").value,
+                    duration: parseInt(document.getElementById("ovPpDur").value || "120", 10)
+                });
+            } else if (name === "player") {
+                apiPost("/api/overlay/player", {
+                    team: document.getElementById("ovPlTeam").value,
+                    number: document.getElementById("ovPlNum").value,
+                    name: document.getElementById("ovPlName").value,
+                    position: "F", goals: 1, assists: 2, duration: 7000
+                });
+            } else if (name === "intro") {
+                apiPost("/api/overlay/intro", { venue: document.getElementById("ovIntroVenue").value, duration: 8000 });
+            } else if (name === "stars") {
+                apiPost("/api/overlay/stars", { duration: 10000 });
+            } else if (name === "goalie") {
+                apiPost("/api/overlay/goalie", {
+                    team: "home",
+                    number: document.getElementById("ovGNum").value,
+                    name: document.getElementById("ovGName").value,
+                    saves: 27, sv_pct: ".931", duration: 7000
+                });
+            } else if (name === "ticker") {
+                apiPost("/api/overlay/ticker", { tag: "ARENA UPDATE", text: document.getElementById("ovTickerTxt").value });
+            }
+        }
+
+        async function loadOverlayUrls() {
+            const res = await fetch("/api/overlays");
+            const data = await res.json();
+            const list = document.getElementById("overlayUrlList");
+            list.innerHTML = (data.overlays || []).map(o => `
+                <div class="row" style="justify-content:space-between;background:rgba(255,255,255,0.03);padding:6px 8px;border-radius:6px;">
+                    <span style="font-size:0.74rem;font-weight:700;">${o.name}</span>
+                    <button class="btn btn-sm" onclick="navigator.clipboard.writeText('${o.url}');toast('Copied ${o.name} URL')">Copy</button>
+                </div>
+            `).join("");
+        }
+
+        const logoUrl = (l, fb) => !l ? fb : (l.startsWith("/") ? l : `/logos/${l}`);
+
+        async function loadLogos() {
+            const res = await fetch("/api/teams/logos");
+            const data = await res.json();
+            const rawLogos = data.logos || ["home.svg", "away.svg"];
+            const opts = rawLogos.map(l => {
+                const u = logoUrl(l, "/logos/home.svg");
+                return `<option value="${u}">${l}</option>`;
+            }).join("");
+            document.getElementById("tHomeLogo").innerHTML = opts;
+            document.getElementById("tAwayLogo").innerHTML = opts;
+            if (latestTeams) applyTeamsToForm(latestTeams);
+        }
+        async function uploadLogoFile(input) {
+            if (!input.files.length) return;
+            const fd = new FormData();
+            fd.append("file", input.files[0]);
+            const res = await fetch("/api/teams/logo/upload", { method: "POST", body: fd });
+            const d = await res.json();
+            if (res.ok) { toast(`Uploaded ${d.filename || "logo"}`); loadLogos(); }
+            else toast(d.error || "Logo upload failed", true);
+        }
+        function applyTeamsToForm(t) {
+            if (t.home) {
+                const u = logoUrl(t.home.logo, "/logos/home.svg");
+                document.getElementById("tHomeName").value = t.home.name || "";
+                document.getElementById("tHomeShort").value = t.home.short_name || "";
+                document.getElementById("tHomePrim").value = t.home.primary_color || "#1d6ce0";
+                document.getElementById("tHomeSec").value = t.home.secondary_color || "#0f3f8f";
+                document.getElementById("tHomeLogo").value = u;
+                document.getElementById("tHomePrevName").textContent = t.home.name || "HOME";
+                document.getElementById("tHomePrevLogo").src = u;
+            }
+            if (t.away) {
+                const u = logoUrl(t.away.logo, "/logos/away.svg");
+                document.getElementById("tAwayName").value = t.away.name || "";
+                document.getElementById("tAwayShort").value = t.away.short_name || "";
+                document.getElementById("tAwayPrim").value = t.away.primary_color || "#dc2626";
+                document.getElementById("tAwaySec").value = t.away.secondary_color || "#8b1414";
+                document.getElementById("tAwayLogo").value = u;
+                document.getElementById("tAwayPrevName").textContent = t.away.name || "AWAY";
+                document.getElementById("tAwayPrevLogo").src = u;
+            }
+        }
+        async function saveTeams() {
+            await apiPost("/api/teams", {
+                home: {
+                    name: document.getElementById("tHomeName").value,
+                    short_name: document.getElementById("tHomeShort").value,
+                    primary_color: document.getElementById("tHomePrim").value,
+                    secondary_color: document.getElementById("tHomeSec").value,
+                    logo: document.getElementById("tHomeLogo").value
+                },
+                away: {
+                    name: document.getElementById("tAwayName").value,
+                    short_name: document.getElementById("tAwayShort").value,
+                    primary_color: document.getElementById("tAwayPrim").value,
+                    secondary_color: document.getElementById("tAwaySec").value,
+                    logo: document.getElementById("tAwayLogo").value
+                }
+            });
+            toast("Team branding saved");
+        }
+        function renderRoster(roster) {
+            const draw = (side, players, elId) => {
+                document.getElementById(elId).innerHTML = (players || []).map(p => `
+                    <tr>
+                        <td><strong>#${p.number}</strong></td>
+                        <td>${p.name}</td>
+                        <td>${p.position}</td>
+                        <td>${p.goals}</td>
+                        <td>${p.assists}</td>
+                        <td class="row">
+                            <button class="btn btn-sm" onclick="apiPost('/api/overlay/player',{team:'${side}',number:'${p.number}',name:'${p.name.replace(/'/g,"")}',position:'${p.position}',goals:${p.goals},assists:${p.assists},duration:7000})">Card</button>
+                            <button class="btn btn-sm" onclick="apiPost('/api/roster/${side}/player/${p.number}/stats',{add_goal:true})">+G</button>
+                            <button class="btn btn-sm" onclick="apiPost('/api/roster/${side}/player/${p.number}/stats',{add_assist:true})">+A</button>
+                            <button class="btn btn-sm btn-red" onclick="fetch('/api/roster/${side}/player/${p.number}',{method:'DELETE'})">Del</button>
+                        </td>
+                    </tr>
+                `).join("");
+            };
+            if (roster.home) draw("home", roster.home.players, "rosterHomeBody");
+            if (roster.away) draw("away", roster.away.players, "rosterAwayBody");
+        }
+        async function addPlayer(team) {
+            const pre = team === "home" ? "H" : "A";
+            const number = document.getElementById(`add${pre}Num`).value.trim();
+            const name = document.getElementById(`add${pre}Name`).value.trim();
+            const position = document.getElementById(`add${pre}Pos`).value.trim() || "F";
+            if (!number || !name) return;
+            await apiPost(`/api/roster/${team}/player`, { number, name, position });
+            document.getElementById(`add${pre}Num`).value = "";
+            document.getElementById(`add${pre}Name`).value = "";
+        }
+
+        // Protocol Lab Visualizer & Sparkline
+        function renderByteMap(elId, frame) {
+            const el = document.getElementById(elId);
+            if (!frame || !Array.isArray(frame.fields) || !frame.fields.length) {
+                el.textContent = "Waiting for frame...";
+                return;
+            }
+            el.innerHTML = frame.fields.map(f => `
+                <div class="byte-chip k-${f.kind || 'field'}">
+                    <span class="off">[${f.start}..${f.end}] ${f.label}</span>
+                    <span class="val">${f.value}</span>
+                </div>
+            `).join("");
+        }
+        function drawFpsChart(currentFps) {
+            fpsHistory.push(currentFps || 0);
+            if (fpsHistory.length > 50) fpsHistory.shift();
+            const canvas = document.getElementById("fpsChart");
+            const ctx = canvas.getContext("2d");
+            const w = canvas.width, h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            ctx.strokeStyle = "rgba(148,163,184,0.12)";
+            ctx.lineWidth = 1;
+            for (let y = 24; y < h; y += 32) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+            }
+
+            const maxVal = Math.max(20, ...fpsHistory);
+            ctx.beginPath();
+            fpsHistory.forEach((v, i) => {
+                const x = (i / (fpsHistory.length - 1)) * (w - 16) + 8;
+                const y = h - 12 - (v / maxVal) * (h - 24);
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            });
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            ctx.lineTo(w - 8, h - 12);
+            ctx.lineTo(8, h - 12);
+            ctx.closePath();
+            const grad = ctx.createLinearGradient(0, 0, 0, h);
+            grad.addColorStop(0, "rgba(56,189,248,0.32)");
+            grad.addColorStop(1, "rgba(56,189,248,0.0)");
+            ctx.fillStyle = grad;
+            ctx.fill();
+        }
+        async function pollSerialData() {
+            try {
+                const res = await fetch("/api/system/serial/data");
+                const data = await res.json();
+                const s = data.serial;
+                if (!s) return;
+                document.getElementById("pCfgMode").textContent = s.protocol_mode || "auto";
+                document.getElementById("sProto").value = s.protocol_mode || "auto";
+                document.getElementById("pDetVar").textContent = s.detection?.detected_format || s.detection?.detected_variant || "waiting";
+                document.getElementById("pLock").textContent = s.detection?.locked ? "LOCKED" : "Probing";
+                document.getElementById("pFps").textContent = (s.packets_per_sec ?? 0).toFixed(1) + " fps";
+                const st = s.packet_stats || {};
+                document.getElementById("pCounts").textContent = `${st.clock_packets || 0} / ${st.score_packets || 0} / ${st.invalid_packets || 0}`;
+                document.getElementById("pBytes").textContent = st.bytes_received || 0;
+                document.getElementById("rawHexBox").textContent = s.last_raw_data || "--";
+                document.getElementById("rawAsciiBox").textContent = s.last_raw_ascii || "--";
+
+                renderByteMap("hByteMap", s.last_h_frame);
+                renderByteMap("cByteMap", s.last_c_frame);
+                drawFpsChart(s.packets_per_sec || 0);
+
+                if (Array.isArray(s.recent_frames)) {
+                    document.getElementById("frameStreamBody").innerHTML = s.recent_frames.slice(0, 18).map(f => `
+                        <tr>
+                            <td style="font-variant-numeric:tabular-nums;color:var(--muted);">${f.time || ""}</td>
+                            <td><strong>${f.type || ""}</strong></td>
+                            <td>${f.length || 0}B</td>
+                            <td>${f.variant || ""}</td>
+                            <td style="font-family:monospace;">${f.summary || ""}</td>
+                        </tr>
+                    `).join("");
+                }
+
+                if (s.replay) updateReplayUI(s.replay);
+                updateHeaderPills(s);
+            } catch (_) {}
+        }
+        function startRec() { apiPost("/api/system/serial/record/start", {}).then(() => toast("Raw .bin recording started")); }
+        function stopRec() { apiPost("/api/system/serial/record/stop", {}).then(() => toast("Recording stopped")); }
+
+        function updateReplayUI(r) {
+            replayState = r;
+            if (r.file) {
+                const sel = document.getElementById("replaySelect");
+                if ([...sel.options].some(o => o.value === r.file)) sel.value = r.file;
+            }
+            const total = r.total_frames || 0;
+            const cur = r.frame_index ?? r.current_frame ?? 0;
+            const pct = r.progress_pct ?? (total ? Math.round((cur / total) * 100) : 0);
+            document.getElementById("replayProgress").style.width = `${pct}%`;
+            document.getElementById("replayFrameInfo").textContent = `Frame ${cur} / ${total} (${r.speed || 1}x)`;
+            document.getElementById("replayProtoBadge").textContent = `Detected: ${r.detected_variant || "idle"}`;
+            document.getElementById("pauseReplayBtn").textContent = r.paused ? "Resume" : "Pause";
+        }
+        function updateHeaderPills(s) {
+            const protoEl = document.getElementById("protoPill");
+            const det = s.detection?.detected_variant || "waiting";
+            protoEl.querySelector("span:last-child").textContent = `MP-70: ${det.toUpperCase()}`;
+            protoEl.className = "pill " + (s.detection?.locked ? "ok" : "info");
+        }
+
+        // Outputs & DB
+        async function loadOutputsTab() {
+            const [cRes, sysRes, lRes, gRes] = await Promise.all([
+                fetch("/api/caspar/status"), fetch("/api/system/status"),
+                fetch("/api/stats/leaders"), fetch("/api/games")
+            ]);
+            const c = await cRes.json();
+            document.getElementById("casparInfo").textContent = `Host: ${c.host}:${c.port} (Ch ${c.channel}) - ${c.connected ? "Connected" : "Disconnected"}`;
+            const sys = await sysRes.json();
+            document.getElementById("sysRuntime").innerHTML = `
+                <div>Engine: <strong>${sys.system?.engine}</strong> (${sys.system?.platform}/${sys.system?.arch})</div>
+                <div>Version: <strong>${sys.slap?.version}</strong> &middot; PID: ${sys.system?.pid}</div>
+                <div>Protocol Mode: <strong>${sys.slap?.protocol_mode}</strong></div>
+            `;
+            const l = await lRes.json();
+            document.getElementById("leadersBody").innerHTML = (l.leaders || []).map(p => `
+                <tr><td>${p.team}</td><td>#${p.player_number}</td><td>${p.player_name}</td><td>${p.goals}</td><td>${p.assists}</td><td><strong>${p.points}</strong></td></tr>
+            `).join("") || `<tr><td colspan="6" style="color:var(--muted);">No stats recorded yet</td></tr>`;
+            const g = await gRes.json();
+            document.getElementById("gamesBody").innerHTML = (g.games || []).map(x => `
+                <tr><td>#${x.id}</td><td>${x.away_team}</td><td>${x.home_team}</td><td>${x.away_score} - ${x.home_score}</td><td>${x.periods_played}</td><td>${x.status}</td><td>${x.started_at || ""}</td></tr>
+            `).join("") || `<tr><td colspan="7" style="color:var(--muted);">No games recorded yet</td></tr>`;
+        }
+        async function createNewGame() {
+            await apiPost("/api/games", {});
+            loadOutputsTab();
+            toast("New game session logged in SQLite");
+        }
+
+        // State Update Handler
+        function applyStateUpdate(s) {
+            latestState = s;
+            const g = s.game || {};
+            const hScoreEl = document.getElementById("jHomeScore");
+            const aScoreEl = document.getElementById("jAwayScore");
+            if (prevHomeScore !== null && g.home > prevHomeScore) {
+                hScoreEl.classList.add("pop");
+                setTimeout(() => hScoreEl.classList.remove("pop"), 600);
+            }
+            if (prevAwayScore !== null && g.away > prevAwayScore) {
+                aScoreEl.classList.add("pop");
+                setTimeout(() => aScoreEl.classList.remove("pop"), 600);
+            }
+            prevHomeScore = g.home;
+            prevAwayScore = g.away;
+
+            hScoreEl.textContent = g.home ?? 0;
+            aScoreEl.textContent = g.away ?? 0;
+            document.getElementById("jHomeShots").textContent = g.home_shots ?? 0;
+            document.getElementById("jAwayShots").textContent = g.away_shots ?? 0;
+            const hs = g.home_shots || 0, aws = g.away_shots || 0;
+            const totSog = hs + aws;
+            document.getElementById("jSogBar").style.width = totSog ? `${Math.round((hs / totSog) * 100)}%` : "50%";
+
+            const clkEl = document.getElementById("jClock");
+            clkEl.textContent = g.clock || "20:00";
+            clkEl.classList.toggle("tenths", Boolean(g.clock_tenths));
+            document.getElementById("jPeriod").textContent = g.period === "OT" ? "OVERTIME" : `PERIOD ${g.period || "1"}`;
+            document.getElementById("jShotClock").textContent = g.shot_clock || "--";
+
+            const renderPens = (elId, list) => {
+                const el = document.getElementById(elId);
+                if (!list || !list.length) {
+                    el.innerHTML = `<div style="color:var(--muted);">No active penalties</div>`;
+                    return;
+                }
+                el.innerHTML = list.map(p => `
+                    <div class="pen-slot">
+                        <span><strong>#${p.player || "?"}</strong></span>
+                        <span style="color:var(--gold);font-weight:800;">${p.time}</span>
+                    </div>
+                `).join("");
+            };
+            const hPens = g.home_penalty_details || [];
+            const aPens = g.away_penalty_details || [];
+            renderPens("jHomePens", hPens);
+            renderPens("jAwayPens", aPens);
+            document.getElementById("homePpFlag").style.display = (aPens.length > hPens.length) ? "inline-block" : "none";
+            document.getElementById("awayPpFlag").style.display = (hPens.length > aPens.length) ? "inline-block" : "none";
+
+            // Bug tally & header pills
+            bugVisible = s.bug_visible !== false;
+            const bugBtn = document.getElementById("bugBtn");
+            bugBtn.textContent = bugVisible ? "Bug: ON AIR" : "Bug: HIDDEN";
+            bugBtn.className = "btn btn-sm " + (bugVisible ? "btn-green" : "");
+            const tally = document.getElementById("stageTally");
+            tally.textContent = bugVisible ? "ON AIR" : "OFF AIR";
+            tally.className = "tally-badge " + (bugVisible ? "on" : "off");
+
+            const inPill = document.getElementById("inputPill");
+            if (s.replay_active) {
+                inPill.className = "pill warn";
+                inPill.querySelector("span:last-child").textContent = "INPUT: REPLAY";
+            } else if (s.serial_connected) {
+                inPill.className = "pill ok";
+                inPill.querySelector("span:last-child").textContent = "INPUT: SERIAL";
+            } else if (s.simulator_running) {
+                inPill.className = "pill info";
+                inPill.querySelector("span:last-child").textContent = "INPUT: SIM";
+            } else {
+                inPill.className = "pill";
+                inPill.querySelector("span:last-child").textContent = "INPUT: IDLE";
+            }
+
+            const cpPill = document.getElementById("casparPill");
+            cpPill.className = "pill " + (s.caspar_connected ? "ok" : "");
+            cpPill.querySelector("span:last-child").textContent = s.caspar_connected ? "CASPAR: LIVE" : "CASPAR: OFF";
+
+            if (g.protocol_variant) {
+                document.getElementById("protoPill").querySelector("span:last-child").textContent = `MP-70: ${g.protocol_variant.toUpperCase()}`;
+            }
+        }
+
+        // WebSocket Connection
+        const ws = new SlapSocket();
+        ws.on("connect", () => {
+            const el = document.getElementById("wsPill");
+            el.className = "pill ok";
+            el.querySelector("span:last-child").textContent = "WS LIVE";
+        });
+        ws.on("disconnect", () => {
+            const el = document.getElementById("wsPill");
+            el.className = "pill err";
+            el.querySelector("span:last-child").textContent = "WS OFFLINE";
+        });
+        ws.on("state_update", applyStateUpdate);
+        ws.on("teams_update", (t) => {
+            latestTeams = t;
+            if (t.home) {
+                document.documentElement.style.setProperty("--home-primary", t.home.primary_color || "#1d6ce0");
+                document.documentElement.style.setProperty("--home-secondary", t.home.secondary_color || "#0f3f8f");
+                document.getElementById("jHomeName").textContent = t.home.name || "HOME";
+                document.getElementById("jHomeLogo").src = logoUrl(t.home.logo, "/logos/home.svg");
+            }
+            if (t.away) {
+                document.documentElement.style.setProperty("--away-primary", t.away.primary_color || "#dc2626");
+                document.documentElement.style.setProperty("--away-secondary", t.away.secondary_color || "#8b1414");
+                document.getElementById("jAwayName").textContent = t.away.name || "AWAY";
+                document.getElementById("jAwayLogo").src = logoUrl(t.away.logo, "/logos/away.svg");
+            }
+            applyTeamsToForm(t);
+        });
+        ws.on("roster_update", renderRoster);
+        ws.on("goal", playGoalStage);
+        ws.on("horn", (h) => {
+            if (h.kind === "pp") window.arenaSfx.playPowerPlayStinger(false);
+            else if (h.kind === "buzzer") window.arenaSfx.playBuzzer(false);
+        });
+
+        // Initial Boot
+        (function boot() {
+            const hash = window.location.hash.replace("#", "");
+            if (["live", "overlays", "teams", "protocol", "outputs"].includes(hash)) switchTab(hash);
+            refreshPorts();
+            loadReplays();
+            loadOverlayUrls();
+            loadLogos();
+            pollSerialData();
+            setInterval(pollSerialData, 800);
+        })();
+    </script>
+</body>
+</html>
