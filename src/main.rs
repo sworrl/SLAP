@@ -6,7 +6,7 @@ use slap::config::Config;
 use slap::core::AppState;
 use slap::db::Database;
 use slap::parser::ProtocolMode;
-use slap::serial::{start_replay, start_serial_reader, start_simulator};
+use slap::serial::{start_replay, start_replay_from_bytes, start_serial_reader, start_simulator};
 use slap::web::build_router;
 
 #[derive(Parser, Debug)]
@@ -56,7 +56,7 @@ struct Cli {
     #[arg(long)]
     tray: bool,
 
-    /// Disable Windows system tray icon (headless mode)
+    /// Disable Windows system tray icon (headless / service mode)
     #[arg(long)]
     no_tray: bool,
 
@@ -95,7 +95,7 @@ async fn main() {
         .init();
 
     let db = Database::open(None).expect("Failed to initialize SQLite database");
-    let app = AppState::new(cfg.clone(), db, root_dir);
+    let app = AppState::new(cfg.clone(), db, root_dir.clone());
 
     if cfg.caspar.enabled {
         let ok = app.caspar.lock().unwrap().connect().is_ok();
@@ -104,7 +104,21 @@ async fn main() {
 
     if let Some(replay_path) = cli.replay {
         let pm = ProtocolMode::from_str_opt(&cfg.serial.protocol_mode);
-        if let Err(e) = start_replay(app.clone(), &replay_path, cli.replay_speed, true, false, false, pm) {
+        let candidate_fixture = root_dir.join("tests").join("fixtures").join(&replay_path);
+        let replay_res = if replay_path.is_file() {
+            start_replay(app.clone(), &replay_path, cli.replay_speed, true, false, false, pm)
+        } else if candidate_fixture.is_file() {
+            start_replay(app.clone(), &candidate_fixture, cli.replay_speed, true, false, false, pm)
+        } else if let Some(raw) = slap::embedded::get_embedded_fixture_bytes(&replay_path.to_string_lossy()) {
+            let fname = replay_path
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "capture.log".to_string());
+            start_replay_from_bytes(app.clone(), fname, raw, cli.replay_speed, true, false, false, pm)
+        } else {
+            Err(format!("Capture file not found on disk or in embedded fixtures: {:?}", replay_path))
+        };
+        if let Err(e) = replay_res {
             tracing::error!("Failed to start capture replay: {}", e);
         } else {
             tracing::info!("Replaying capture file {:?} at {}x", replay_path, cli.replay_speed);
@@ -152,9 +166,22 @@ async fn main() {
                     std::future::pending::<()>().await;
                 }
             };
+            let wait_sigterm = async {
+                #[cfg(unix)]
+                {
+                    if let Ok(mut sig) =
+                        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    {
+                        sig.recv().await;
+                        return;
+                    }
+                }
+                std::future::pending::<()>().await;
+            };
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {}
                 _ = wait_tray => {}
+                _ = wait_sigterm => {}
             }
         })
         .await

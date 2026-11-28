@@ -1,25 +1,28 @@
 # SLAP v3.0 (Scoreboard Live Automation Platform)
 
-It's been a while.. our skills have increased since the old Python/Flask build, so we went ahead and rewrote the whole thing in Rust.
+![SLAP v3.0](docs/screenshots/social-preview.png)
 
-SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controller and drives HTML broadcast graphics over WebSockets, plus optional CasparCG AMCP output. Everything compiles into a single self-contained executable (`slap.exe` on Windows) with all web pages, overlays, team logos, historic game playtests, and sample captures baked right inside. You can double-click `slap.exe` by itself in your `Downloads` folder and it works out of the box, or clone the repo and run `SLAP-Setup.bat`.
+It's been a while.. our skills have increased since the old Python/Flask build, so we went ahead and rewrote the whole thing in Rust. Claude was NOT used anywhere in version 3.0.
+
+SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controller and drives HTML broadcast graphics over WebSockets, plus optional CasparCG AMCP output. Everything compiles into one self-contained executable (`slap.exe` on Windows, `slap` on Debian/Ubuntu Linux) with all web pages, overlays, team logos, historic game playtests, and sample captures baked right inside. You can run the single binary by itself out of `Downloads` or `/usr/bin/slap`, or clone the repo and run `SLAP-Setup.bat` / `./slap-manage.sh`.
 
 ## Install and Download
 
-### Option A: Single Standalone `slap.exe` (Zero Install)
+### Option A: Single Standalone Binary or `.deb` Package
 
-1. Grab `slap.exe` (or `SLAP-v3.0.0-win64.zip`) from [GitHub Releases](https://github.com/sworrl/SLAP/releases).
-2. Double-click `slap.exe` anywhere on your computer.
-3. On double-click, Windows hides the console window, puts the fiery-puck icon in your system tray, and opens `http://localhost:8080` in your browser automatically. Right-click the tray icon anytime to open overlays, toggle the scorebug, start the simulator, or quit.
+1. Grab your platform file from [GitHub Releases](https://github.com/sworrl/SLAP/releases):
+   - **Windows**: `slap.exe` (single EXE) or `SLAP-v3.0.0-win64.zip`.
+   - **Debian / Ubuntu (`amd64`)**: `slap_3.0.0_amd64.deb` (`sudo apt install ./slap_3.0.0_amd64.deb`), standalone `slap-linux-amd64`, or `SLAP-v3.0.0-linux-amd64.tar.gz`.
+2. **Windows double-click**: Hides the console window, puts the fiery-puck icon in your system tray, and opens `http://localhost:8080` in your browser automatically. Right-click the tray icon anytime to open overlays, toggle the scorebug, start the simulator, or quit.
+3. **Debian desktop or terminal**: Launches SLAP Scoreboard from the application launcher or `slap --no-caspar --open` (opens `http://127.0.0.1:8080` via `xdg-open`), and installs a user systemd unit (`systemctl --user enable --now slap.service`) for headless/bench setups.
 
 ### Option B: Build, Deploy, Update, and Uninstall From Source (Zero Experience)
 
-If you cloned or downloaded the source repo and want a local desktop install + shortcuts + OBS scene setup:
+Both platforms ship idempotent scripts that install build tools and Rust automatically if missing, run `cargo test`, build an optimized release binary, install OBS scenes (`SLAP_Broadcast.json`), set up app shortcuts/launchers, and stay safe to re-run anytime:
 
-1. Double-click `SLAP-Setup.bat` in the repo root (or run `.\slap-manage.ps1` in PowerShell).
-2. The script is idempotent (safe to re-run anytime): if Rust is not installed yet, it installs `rustup` automatically, runs `cargo test`, builds `target\release\slap.exe`, installs `slap.exe` to `%LOCALAPPDATA%\Programs\SLAP`, configures your Desktop/Start Menu shortcuts and OBS `SLAP_Broadcast` scene collection, and adds `slap` to your user `PATH`.
+#### Windows (`SLAP-Setup.bat` / `slap-manage.ps1`)
 
-Direct CLI actions:
+Double-click `SLAP-Setup.bat` in the repo root, or run in PowerShell:
 
 ```powershell
 .\slap-manage.ps1 -Action install           # Build from source + install + shortcuts + OBS scene
@@ -29,6 +32,21 @@ Direct CLI actions:
 .\slap-manage.ps1 -Action doctor            # Check Rust, installed exe hash, OBS scene, DB, and COM ports
 .\slap-manage.ps1 -Action uninstall         # Remove exe, shortcuts, PATH entry (keeps saved teams DB unless -PurgeData)
 ```
+
+#### Debian / Ubuntu Linux (`slap-manage.sh`)
+
+```bash
+chmod +x slap-manage.sh
+./slap-manage.sh install             # Auto-installs libudev-dev + Rust if needed, builds, installs ~/.local/bin/slap + .desktop + OBS scene + dialout
+./slap-manage.sh install --with-obs  # Same, plus obs-studio via apt
+./slap-manage.sh install --service   # Same, plus enables and starts user systemd unit slap.service
+./slap-manage.sh update              # Git pull, re-test, rebuild, redeploy cleanly
+./slap-manage.sh package             # Build dist/slap-linux-amd64, .tar.gz, slap_3.0.0_amd64.deb, and SHA256SUMS-linux.txt
+./slap-manage.sh doctor              # Check OS, Rust, libudev, dialout group, systemd unit, OBS scene, DB, and /dev/ttyUSB*
+./slap-manage.sh uninstall           # Remove binary, desktop entries, icon, systemd unit (keeps DB unless --purge-data)
+```
+
+Note on Debian RS-232 permissions: `./slap-manage.sh install` adds your user to the `dialout` group so `/dev/ttyUSB0` opens without `sudo` (log out and back in once if you just joined `dialout`). OBS Scene Collections install to `%APPDATA%\obs-studio\basic\scenes\SLAP_Broadcast.json` on Windows and `~/.config/obs-studio/basic/scenes/SLAP_Broadcast.json` on Debian.
 
 ## Live Control Room
 
@@ -49,7 +67,7 @@ Loading a playtest automatically applies team colors, crests, and real rosters, 
 
 ## Reusable Team and Roster Database
 
-Under **Teams & Database**, teams and rosters persist in SQLite (`%LOCALAPPDATA%\slap\slap.db` in `saved_teams` and `saved_players`). Save any club once with its full name, 3-letter tag, crest upload, primary/secondary colors, and jersey roster, then click **Set Home** or **Set Away** before puck drop. Goal splashes, penalty boxes, lower thirds, and three stars pull those saved player names, logos, and colors automatically.
+Under **Teams & Database**, teams and rosters persist in SQLite (`%LOCALAPPDATA%\slap\slap.db` on Windows or `~/.local/share/slap/slap.db` on Debian, inside `saved_teams` and `saved_players`). Save any club once with its full name, 3-letter tag, crest upload, primary/secondary colors, and jersey roster, then click **Set Home** or **Set Away** before puck drop. Goal splashes, penalty boxes, lower thirds, and three stars pull those saved player names, logos, and colors automatically.
 
 ## Broadcast Graphics
 

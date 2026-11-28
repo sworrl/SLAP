@@ -379,3 +379,16 @@ async fn test_standalone_embedded_assets_without_repo_files() {
         .unwrap();
     assert_eq!(rep_res.status(), StatusCode::OK);
 }
+
+#[test]
+fn test_cross_platform_default_serial_and_embedded_fixture() {
+    let empty_root = tempdir().unwrap();
+    let cfg = Config::load_with_root(None, empty_root.path());
+    if cfg!(windows) {
+        assert_eq!(cfg.serial.port, "COM3");
+    } else {
+        assert_eq!(cfg.serial.port, "/dev/ttyUSB0");
+    }
+    let bytes = slap::embedded::get_embedded_fixture_bytes("mp70_57byte_live.log");
+    assert!(bytes.is_some(), "embedded fixture mp70_57byte_live.log must exist");
+}

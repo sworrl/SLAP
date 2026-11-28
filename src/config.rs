@@ -213,6 +213,11 @@ impl Config {
                 cfg = parsed;
             }
         }
+        if cfg.serial.port.trim().is_empty()
+            || (cfg!(not(windows)) && cfg.serial.port.trim().to_ascii_uppercase().starts_with("COM"))
+        {
+            cfg.serial.port = default_serial_port();
+        }
         if let Ok(v) = std::env::var("SLAP_SERIAL_PORT") {
             if !v.is_empty() { cfg.serial.port = v; }
         }

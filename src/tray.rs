@@ -345,14 +345,29 @@ mod win {
 #[cfg(not(windows))]
 mod win {
     use super::*;
+    use std::io::IsTerminal;
+    use std::process::{Command, Stdio};
+
     pub struct TrayHandle;
     impl TrayHandle {
         pub fn close(&self) {}
     }
-    pub fn open_browser_url(_url: &str) {}
-    pub fn launched_by_double_click() -> bool {
-        false
+
+    pub fn open_browser_url(url: &str) {
+        let _ = Command::new("xdg-open")
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
     }
+
+    pub fn launched_by_double_click() -> bool {
+        let has_display =
+            std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
+        has_display && !std::io::stdin().is_terminal()
+    }
+
     pub fn start_tray(
         _app: Arc<AppState>,
         _port: u16,
