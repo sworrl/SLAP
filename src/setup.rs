@@ -1077,3 +1077,488 @@ pub fn submit_issue_report(app: &AppState, req: IssueReportRequest) -> Result<Va
         "report_markdown": report_md
     }))
 }
+
+#[derive(Debug, Deserialize)]
+pub struct CaptureSubmissionRequest {
+    pub manufacturer: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default = "default_capture_sport")]
+    pub sport: String,
+    #[serde(default)]
+    pub connection_type: String,
+    #[serde(default)]
+    pub baud_rate: String,
+    #[serde(default)]
+    pub serial_framing: String,
+    #[serde(default)]
+    pub timeline_notes: String,
+    #[serde(default)]
+    pub contact: String,
+    #[serde(default)]
+    pub can_test_builds: bool,
+    #[serde(default = "default_source_mode")]
+    pub source_mode: String,
+    pub filename: Option<String>,
+    pub capture_base64: Option<String>,
+    pub recorded_file_id: Option<String>,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+fn default_capture_sport() -> String {
+    "Hockey".to_string()
+}
+
+fn default_source_mode() -> String {
+    "upload".to_string()
+}
+
+fn format_hex_dump(bytes: &[u8], max_bytes: usize) -> String {
+    use std::fmt::Write;
+    let slice = &bytes[..bytes.len().min(max_bytes)];
+    if slice.is_empty() {
+        return "-- (no bytes) --".to_string();
+    }
+    let mut out = String::new();
+    for (row_idx, chunk) in slice.chunks(16).enumerate() {
+        let _ = write!(out, "{:04X}: ", row_idx * 16);
+        for i in 0..16 {
+            if let Some(b) = chunk.get(i) {
+                let _ = write!(out, "{:02X} ", b);
+            } else {
+                out.push_str("   ");
+            }
+        }
+        out.push('|');
+        for &b in chunk {
+            let ch = if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' };
+            out.push(ch);
+        }
+        out.push('|');
+        out.push('\n');
+    }
+    if bytes.len() > max_bytes {
+        let _ = writeln!(out, "... ({} total bytes truncated to first {})", bytes.len(), max_bytes);
+    }
+    out
+}
+
+fn estimate_delimiter_spacing(bytes: &[u8], delim: u8) -> Option<usize> {
+    let mut positions = Vec::new();
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b == delim {
+            positions.push(idx);
+            if positions.len() >= 128 {
+                break;
+            }
+        }
+    }
+    if positions.len() < 2 {
+        return None;
+    }
+    let mut gaps: Vec<usize> = positions
+        .windows(2)
+        .filter_map(|w| {
+            let d = w[1] - w[0];
+            if (4..=512).contains(&d) { Some(d) } else { None }
+        })
+        .collect();
+    if gaps.is_empty() {
+        return None;
+    }
+    gaps.sort_unstable();
+    Some(gaps[gaps.len() / 2])
+}
+
+pub fn analyze_raw_capture(bytes: &[u8]) -> Value {
+    let total_bytes = bytes.len();
+    if total_bytes == 0 {
+        return json!({
+            "total_bytes": 0,
+            "printable_ascii_pct": 0.0,
+            "soh_count": 0,
+            "stx_count": 0,
+            "etx_count": 0,
+            "eot_count": 0,
+            "cr_count": 0,
+            "lf_count": 0,
+            "syn_count": 0,
+            "high_bit_count": 0,
+            "candidate_frame_len": null,
+            "detected_hints": ["No raw bytes attached (support request only)"],
+            "hex_preview": "",
+            "ascii_preview": ""
+        });
+    }
+
+    let mut printable = 0usize;
+    let mut soh_count = 0usize;
+    let mut stx_count = 0usize;
+    let mut etx_count = 0usize;
+    let mut eot_count = 0usize;
+    let mut cr_count = 0usize;
+    let mut lf_count = 0usize;
+    let mut syn_count = 0usize;
+    let mut high_bit_count = 0usize;
+
+    for &b in bytes {
+        if b.is_ascii_graphic() || b == b' ' {
+            printable += 1;
+        }
+        match b {
+            0x01 => soh_count += 1,
+            0x02 => stx_count += 1,
+            0x03 => etx_count += 1,
+            0x04 => eot_count += 1,
+            0x0D => cr_count += 1,
+            0x0A => lf_count += 1,
+            0x16 => syn_count += 1,
+            _ => {}
+        }
+        if b >= 0x80 {
+            high_bit_count += 1;
+        }
+    }
+
+    let printable_ascii_pct = ((printable as f64 / total_bytes as f64) * 1000.0).round() / 10.0;
+    let candidate_frame_len = estimate_delimiter_spacing(bytes, 0x02)
+        .or_else(|| estimate_delimiter_spacing(bytes, 0x01))
+        .or_else(|| estimate_delimiter_spacing(bytes, 0x0D));
+
+    let mut hints = Vec::new();
+    if soh_count > 0 && stx_count > 0 && eot_count > 0 {
+        hints.push("SOH/STX/EOT framing (common on Daktronics All Sport RTD)".to_string());
+    } else if stx_count > 0 && etx_count > 0 {
+        hints.push("STX/ETX framing (Fair-Play / Nevco / standard ASCII serial)".to_string());
+    }
+    if cr_count >= 2 || lf_count >= 2 {
+        hints.push("CR/LF line-delimited ASCII stream".to_string());
+    }
+    if syn_count >= 2 {
+        hints.push("0x16 SYN sync-header framing".to_string());
+    }
+    if high_bit_count > total_bytes / 10 && high_bit_count >= 2 {
+        hints.push("High-bit framing bytes >= 0x80 (common on OES ISC9000 or binary protocol)".to_string());
+    }
+    if hints.is_empty() {
+        if printable_ascii_pct >= 75.0 {
+            hints.push("Readable ASCII stream with custom delimiter".to_string());
+        } else {
+            hints.push("Binary / proprietary framing (check baud rate and framing if garbled)".to_string());
+        }
+    }
+
+    let ascii_preview: String = bytes
+        .iter()
+        .take(256)
+        .map(|&b| {
+            if b.is_ascii_graphic() || b == b' ' {
+                b as char
+            } else if b == b'\n' || b == b'\r' {
+                ' '
+            } else {
+                '.'
+            }
+        })
+        .collect();
+
+    json!({
+        "total_bytes": total_bytes,
+        "printable_ascii_pct": printable_ascii_pct,
+        "soh_count": soh_count,
+        "stx_count": stx_count,
+        "etx_count": etx_count,
+        "eot_count": eot_count,
+        "cr_count": cr_count,
+        "lf_count": lf_count,
+        "syn_count": syn_count,
+        "high_bit_count": high_bit_count,
+        "candidate_frame_len": candidate_frame_len,
+        "detected_hints": hints,
+        "hex_preview": format_hex_dump(bytes, 512),
+        "ascii_preview": ascii_preview
+    })
+}
+
+fn sanitize_slug(s: &str, max_len: usize) -> String {
+    let mut out = String::new();
+    let mut prev_us = false;
+    for ch in s.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_us = false;
+        } else if !prev_us && !out.is_empty() {
+            out.push('_');
+            prev_us = true;
+        }
+        if out.len() >= max_len {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('_').to_string();
+    if trimmed.is_empty() { "scoreboard".to_string() } else { trimmed }
+}
+
+fn decode_hex_token_stream(hex_str: &str) -> Vec<u8> {
+    hex_str
+        .split_whitespace()
+        .filter_map(|tok| u8::from_str_radix(tok, 16).ok())
+        .collect()
+}
+
+pub fn submit_scoreboard_capture(app: &AppState, req: CaptureSubmissionRequest) -> Result<Value, String> {
+    let mfr = req.manufacturer.trim();
+    if mfr.is_empty() {
+        return Err("Manufacturer is required (select Custom / Other if unknown).".to_string());
+    }
+    let model = req.model.trim();
+    let full_name = if model.is_empty() {
+        mfr.to_string()
+    } else {
+        format!("{} {}", mfr, model)
+    };
+
+    let source_mode = req.source_mode.trim().to_lowercase();
+    let mut orig_name = req.filename.clone().unwrap_or_else(|| "capture.bin".to_string());
+    let raw_bytes: Vec<u8> = match source_mode.as_str() {
+        "request_only" => Vec::new(),
+        "recorded" => {
+            let target_path = if let Some(fid) = req.recorded_file_id.as_deref().filter(|s| !s.trim().is_empty()) {
+                let safe = Path::new(fid)
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .ok_or_else(|| "Invalid recorded filename".to_string())?;
+                user_data_dir().join("logs").join(safe)
+            } else {
+                let rec = app.recorder.lock().unwrap().status();
+                let p = rec.path.ok_or_else(|| "No recorded .bin capture exists yet in this session.".to_string())?;
+                PathBuf::from(p)
+            };
+            orig_name = target_path
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "recorded.bin".to_string());
+            std::fs::read(&target_path)
+                .map_err(|e| format!("Failed reading recorded capture {}: {}", target_path.display(), e))?
+        }
+        "live_buffer" => {
+            let p = app.parser.lock().unwrap();
+            if let Some(ref hx) = p.last_raw_hex {
+                let bytes = decode_hex_token_stream(hx);
+                if bytes.is_empty() {
+                    p.last_raw_ascii.clone().unwrap_or_default().into_bytes()
+                } else {
+                    bytes
+                }
+            } else if !p.recent_frames.is_empty() {
+                p.recent_frames
+                    .iter()
+                    .map(|f| format!("[{}] {} ({}B) {} {}\n", f.time, f.frame_type, f.length, f.variant.as_deref().unwrap_or(""), f.summary))
+                    .collect::<String>()
+                    .into_bytes()
+            } else {
+                return Err("No live serial or replay frames in buffer yet.".to_string());
+            }
+        }
+        _ => {
+            if let Some(ref b64) = req.capture_base64 {
+                let clean = b64.split_once("base64,").map(|(_, d)| d).unwrap_or(b64.as_str());
+                let decoded = decode_base64_str(clean)?;
+                if decoded.len() > 4 * 1024 * 1024 {
+                    return Err("Capture file exceeds 4 MB limit.".to_string());
+                }
+                decoded
+            } else {
+                Vec::new()
+            }
+        }
+    };
+
+    let analysis = analyze_raw_capture(&raw_bytes);
+    let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let slug = sanitize_slug(&full_name, 36);
+    let sub_id = format!("{}_{}", stamp, slug);
+    let sub_dir = user_data_dir().join("capture_submissions").join(&sub_id);
+    std::fs::create_dir_all(&sub_dir).map_err(|e| format!("Failed creating submission dir: {}", e))?;
+
+    let ext = Path::new(&orig_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .filter(|e| matches!(e.as_str(), "bin" | "log" | "txt" | "cap" | "zip"))
+        .unwrap_or_else(|| "bin".to_string());
+
+    let mut capture_file_path: Option<String> = None;
+    if !raw_bytes.is_empty() {
+        let cap_path = sub_dir.join(format!("capture.{}", ext));
+        std::fs::write(&cap_path, &raw_bytes).map_err(|e| format!("Failed writing capture file: {}", e))?;
+        capture_file_path = Some(cap_path.display().to_string());
+    }
+
+    let hexdump_text = format_hex_dump(&raw_bytes, 4096);
+    let _ = std::fs::write(sub_dir.join("hexdump.txt"), &hexdump_text);
+
+    let ports = list_serial_ports();
+    let ports_desc = if ports.is_empty() {
+        "None connected".to_string()
+    } else {
+        ports
+            .iter()
+            .map(|p| format!("{} ({} {})", p.device, p.description, p.hwid))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
+    let hints_md = analysis["detected_hints"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| format!("- {}", s))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_else(|| "- None".to_string());
+
+    let title = format!("[Scoreboard Support]: {} ({})", full_name, req.sport.trim());
+    let submission_md = format!(
+        "## Scoreboard Controller Request / Capture Submission\n- **Manufacturer & Model**: `{}`\n- **Sport**: `{}`\n- **Connection**: `{}` | Baud `{}` | Framing `{}`\n- **Capture Source Mode**: `{}` ({} bytes)\n- **SLAP Version**: `v{}` ({}/{})\n- **Detected USB/Serial Ports**: `{}`\n- **Can Beta Test at Rink**: `{}`\n- **Contact / Team Handle**: {}\n\n## Timeline of Scoreboard Changes During Capture\n{}\n\n## Wire Byte Forensics (Auto-Analyzed by SLAP)\n- Total Bytes: `{}` | Printable ASCII: `{}%` | Candidate Frame Length: `{}`\n- Delimiters: SOH `{}` | STX `{}` | ETX `{}` | EOT `{}` | CR `{}` | LF `{}` | SYN `{}` | High-Bit `{}`\n\n### Protocol Hints\n{}\n\n### Hex Preview (First 512B)\n```text\n{}```\n\n{}\n",
+        full_name,
+        req.sport.trim(),
+        if req.connection_type.trim().is_empty() { "Unknown" } else { req.connection_type.trim() },
+        if req.baud_rate.trim().is_empty() { "Unknown" } else { req.baud_rate.trim() },
+        if req.serial_framing.trim().is_empty() { "8N1" } else { req.serial_framing.trim() },
+        source_mode,
+        raw_bytes.len(),
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        ports_desc,
+        req.can_test_builds,
+        if req.contact.trim().is_empty() { "(not provided)" } else { req.contact.trim() },
+        if req.timeline_notes.trim().is_empty() { "(no timeline entered)" } else { req.timeline_notes.trim() },
+        analysis["total_bytes"].as_u64().unwrap_or(0),
+        analysis["printable_ascii_pct"].as_f64().unwrap_or(0.0),
+        analysis["candidate_frame_len"].as_u64().map(|v| format!("{}B", v)).unwrap_or_else(|| "--".to_string()),
+        analysis["soh_count"].as_u64().unwrap_or(0),
+        analysis["stx_count"].as_u64().unwrap_or(0),
+        analysis["etx_count"].as_u64().unwrap_or(0),
+        analysis["eot_count"].as_u64().unwrap_or(0),
+        analysis["cr_count"].as_u64().unwrap_or(0),
+        analysis["lf_count"].as_u64().unwrap_or(0),
+        analysis["syn_count"].as_u64().unwrap_or(0),
+        analysis["high_bit_count"].as_u64().unwrap_or(0),
+        hints_md,
+        analysis["hex_preview"].as_str().unwrap_or(""),
+        capture_file_path
+            .as_deref()
+            .map(|p| format!("*Local raw capture saved at `{}` (drag and drop into the GitHub issue comment if attaching raw binary bytes).* ", p))
+            .unwrap_or_else(|| "*No raw capture file attached (support request).*".to_string()),
+    );
+
+    let md_path = sub_dir.join("submission.md");
+    std::fs::write(&md_path, &submission_md).map_err(|e| format!("Failed saving submission.md: {}", e))?;
+
+    let mut short_body = submission_md.clone();
+    if short_body.len() > 3600 {
+        short_body.truncate(3600);
+        short_body.push_str("\n\n*(truncated for URL length; full submission saved locally)*");
+    }
+    let prefill_url = format!(
+        "https://github.com/sworrl/SLAP/issues/new?labels=scoreboard-support,enhancement&title={}&body={}",
+        url_encode(&title),
+        url_encode(&short_body)
+    );
+
+    let mut meta = json!({
+        "id": sub_id,
+        "created_at": Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        "manufacturer": mfr,
+        "model": model,
+        "full_name": full_name,
+        "sport": req.sport.trim(),
+        "connection_type": req.connection_type.trim(),
+        "baud_rate": req.baud_rate.trim(),
+        "serial_framing": req.serial_framing.trim(),
+        "source_mode": source_mode,
+        "bytes": raw_bytes.len(),
+        "capture_file_path": capture_file_path,
+        "saved_dir": sub_dir.display().to_string(),
+        "issue_url": null,
+        "prefill_url": prefill_url,
+        "analysis_hints": analysis["detected_hints"],
+    });
+
+    let mut submitted = false;
+    let mut method = "github_web_prefill".to_string();
+    let mut issue_url: Option<String> = None;
+
+    if !req.dry_run {
+        if let Ok(auth) = Command::new("gh").args(["auth", "status"]).output() {
+            if auth.status.success() {
+                if let Ok(created) = Command::new("gh")
+                    .args([
+                        "issue",
+                        "create",
+                        "--repo",
+                        "sworrl/SLAP",
+                        "--label",
+                        "scoreboard-support",
+                        "--title",
+                        &title,
+                        "--body-file",
+                        &md_path.display().to_string(),
+                    ])
+                    .output()
+                {
+                    if created.status.success() {
+                        let url = String::from_utf8_lossy(&created.stdout).trim().to_string();
+                        submitted = true;
+                        method = "gh_cli".to_string();
+                        issue_url = Some(url.clone());
+                        meta["issue_url"] = Value::String(url);
+                    }
+                }
+            }
+        }
+    }
+
+    let _ = std::fs::write(
+        sub_dir.join("metadata.json"),
+        serde_json::to_string_pretty(&meta).unwrap_or_default(),
+    );
+
+    Ok(json!({
+        "status": "ok",
+        "id": sub_id,
+        "submitted": submitted,
+        "method": method,
+        "issue_url": issue_url,
+        "prefill_url": prefill_url,
+        "saved_dir": sub_dir.display().to_string(),
+        "capture_file_path": capture_file_path,
+        "analysis": analysis,
+        "submission_markdown": submission_md
+    }))
+}
+
+pub fn list_capture_submissions() -> Vec<Value> {
+    let dir = user_data_dir().join("capture_submissions");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    dirs.reverse();
+    let mut out = Vec::new();
+    for d in dirs.into_iter().take(50) {
+        let meta_path = d.join("metadata.json");
+        if let Ok(txt) = std::fs::read_to_string(&meta_path) {
+            if let Ok(val) = serde_json::from_str::<Value>(&txt) {
+                out.push(val);
+            }
+        }
+    }
+    out
+}

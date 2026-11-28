@@ -38,8 +38,9 @@ use crate::serial::{
     stop_simulator,
 };
 use crate::setup::{
-    detect_all_components, detect_lan_ipv4, get_install_status, submit_issue_report,
-    trigger_install_action, IssueReportRequest,
+    detect_all_components, detect_lan_ipv4, get_install_status, list_capture_submissions,
+    submit_issue_report, submit_scoreboard_capture, trigger_install_action,
+    CaptureSubmissionRequest, IssueReportRequest,
 };
 
 pub fn build_router(app: Arc<AppState>) -> Router {
@@ -140,6 +141,9 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/api/system/install", post(api_system_install))
         .route("/api/system/install/status", get(api_system_install_status))
         .route("/api/system/report-issue", post(api_report_issue))
+        .route("/api/system/submit-capture", post(api_submit_capture))
+        .route("/api/system/captures/submissions", get(api_list_capture_submissions))
+        .route("/api/system/serial/record/download", get(api_download_last_recording))
         .route("/api/acl/status", get(api_acl_status))
         .route("/api/acl/pair", post(api_acl_pair))
         .route("/api/acl/request", post(api_acl_request))
@@ -1669,6 +1673,52 @@ async fn api_report_issue(
     match submit_issue_report(&app, req) {
         Ok(val) => Json(val).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn api_submit_capture(
+    State(app): State<Arc<AppState>>,
+    Json(req): Json<CaptureSubmissionRequest>,
+) -> impl IntoResponse {
+    match submit_scoreboard_capture(&app, req) {
+        Ok(val) => Json(val).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn api_list_capture_submissions() -> Json<Value> {
+    Json(json!({ "status": "ok", "submissions": list_capture_submissions() }))
+}
+
+async fn api_download_last_recording(State(app): State<Arc<AppState>>) -> Response<Body> {
+    let path_opt = app.recorder.lock().unwrap().path.clone();
+    let Some(path_str) = path_opt else {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"No raw serial recording file created in this session yet."}"#))
+            .unwrap();
+    };
+    let p = PathBuf::from(&path_str);
+    let fname = p
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "slap_capture.bin".to_string());
+    match std::fs::read(&p) {
+        Ok(bytes) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .header(
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", fname),
+            )
+            .body(Body::from(bytes))
+            .unwrap(),
+        Err(e) => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"error": format!("Failed reading {}: {}", fname, e)}).to_string()))
+            .unwrap(),
     }
 }
 

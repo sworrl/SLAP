@@ -1,6 +1,6 @@
 [package]
 name = "slap"
-version = "3.1.0"
+version = "3.2.0"
 edition = "2021"
 description = "Scoreboard Live Automation Platform for Fair-Play MP-70 hockey controllers"
 license = "GPL-3.0"

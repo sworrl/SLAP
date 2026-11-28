@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SLAP v3.1 Broadcast Control Room</title>
+    <title>SLAP v3.2 Broadcast Control Room</title>
     <link rel="icon" type="image/webp" href="/img/favicon.webp">
     <link rel="stylesheet" href="/css/aero-theme.css">
     <script>
@@ -43,7 +43,7 @@
         <div class="brand">
             <img src="/img/SLAP_icon.webp" alt="">
             <span class="brand-title">SLAP</span>
-            <span class="ver-badge">RUST v3.1</span>
+            <span class="ver-badge">RUST v3.2</span>
         </div>
 
         <div class="pills">
@@ -113,7 +113,7 @@
             <div class="card guide-card" id="welcomeGuideCard" style="margin-bottom:14px;">
                 <div class="guide-status-strip">
                     <div class="row" style="gap:10px;">
-                        <span class="pill ok"><span class="dot"></span><span>SLAP v3.1 IS RUNNING</span></span>
+                        <span class="pill ok"><span class="dot"></span><span>SLAP v3.2 IS RUNNING</span></span>
                         <span style="font-size:0.78rem;color:#e0f2fe;font-weight:700;">Local: <code id="guideLocalUrl">http://127.0.0.1:8080</code></span>
                         <span style="font-size:0.78rem;color:#7dd3fc;font-weight:700;">Phone LAN: <code id="guideLanUrl">detecting...</code></span>
                     </div>
@@ -127,6 +127,7 @@
                         <div class="row mt8">
                             <button class="btn btn-sm btn-green" onclick="connectFirstSerialOrScroll()">Connect Serial</button>
                             <button class="btn btn-sm" onclick="switchTab('protocol')">Protocol Lab</button>
+                            <button class="btn btn-sm btn-aqua" onclick="jumpToCaptureSubmit()">Submit Other Scoreboard</button>
                         </div>
                     </div>
 
@@ -344,7 +345,7 @@
                         <div><label class="lbl">Serial Port</label><select id="sPort"></select></div>
                         <div>
                             <label class="lbl">Baudrate</label>
-                            <select id="sBaud"><option value="9600">9600 (MP-70 Standard)</option><option value="19200">19200</option><option value="38400">38400</option></select>
+                            <select id="sBaud"><option value="1200">1200</option><option value="2400">2400</option><option value="4800">4800</option><option value="9600" selected>9600 (MP-70 / OES)</option><option value="19200">19200 (Daktronics / Nevco)</option><option value="38400">38400</option><option value="57600">57600</option><option value="115200">115200</option></select>
                         </div>
                     </div>
                     <div class="mt8">
@@ -684,6 +685,145 @@
                     </table>
                 </div>
             </div>
+
+            <div class="card mt12" id="captureSubmitCard">
+                <div class="card-header">
+                    <div class="card-title">Request Support &amp; Submit Other Scoreboard Captures</div>
+                    <div class="row">
+                        <a class="btn btn-sm btn-cyan" href="https://github.com/sworrl/SLAP/issues/new?template=scoreboard-capture.yml" target="_blank">Open GitHub Capture Form</a>
+                        <a class="btn btn-sm" href="/api/system/serial/record/download" target="_blank">Download Last .bin</a>
+                    </div>
+                </div>
+                <div style="font-size:0.8rem;color:#bae6fd;margin-bottom:12px;line-height:1.45;">
+                    Connect another scoreboard controller (Daktronics, OES, Nevco, Fair-Play variant, White Way, etc.), hit <strong>Start Raw .bin Capture</strong> for 30 to 60 seconds while changing clock, score, shots, and penalties, then submit below for byte-offset decoding.
+                </div>
+
+                <div class="row" style="justify-content:space-between;padding:8px 12px;border-radius:10px;background:rgba(4,14,28,0.68);border:1px solid rgba(186,230,253,0.22);margin-bottom:12px;">
+                    <div class="row">
+                        <button class="btn btn-sm btn-green" onclick="startRec()">Start Raw .bin Capture</button>
+                        <button class="btn btn-sm btn-red" onclick="stopRec()">Stop Recording</button>
+                        <span id="capRecStatusLbl" style="font-size:0.76rem;font-weight:800;color:#7dd3fc;">Recorder idle</span>
+                    </div>
+                    <span style="font-size:0.74rem;color:#bae6fd;">Tip: change baud rate in Live Ops if bytes look garbled.</span>
+                </div>
+
+                <div class="grid2">
+                    <div>
+                        <label class="lbl">Manufacturer</label>
+                        <select id="capMfr">
+                            <option value="Daktronics">Daktronics</option>
+                            <option value="OES">OES</option>
+                            <option value="Nevco">Nevco</option>
+                            <option value="Fair-Play (Other Variant)">Fair-Play (Other Variant)</option>
+                            <option value="White Way">White Way</option>
+                            <option value="Electro-Mech">Electro-Mech</option>
+                            <option value="Varsity Scoreboards">Varsity Scoreboards</option>
+                            <option value="Eversan">Eversan</option>
+                            <option value="Custom / Other">Custom / Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="lbl">Controller / Console Model</label>
+                        <input class="input" id="capModel" placeholder="e.g. All Sport 5000, ISC9000, MPCX-7">
+                    </div>
+                    <div>
+                        <label class="lbl">Sport</label>
+                        <select id="capSport">
+                            <option value="Hockey">Hockey</option>
+                            <option value="Basketball">Basketball</option>
+                            <option value="Lacrosse">Lacrosse</option>
+                            <option value="Soccer">Soccer</option>
+                            <option value="Football">Football</option>
+                            <option value="Baseball">Baseball</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="lbl">Connection Type</label>
+                        <select id="capConn">
+                            <option value="RS-232">RS-232 Serial</option>
+                            <option value="RS-485">RS-485 Differential</option>
+                            <option value="20mA Current Loop">20mA Current Loop</option>
+                            <option value="Ethernet UDP/TCP">Ethernet UDP/TCP</option>
+                            <option value="Wireless / RF">Wireless / RF</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="lbl">Baud Rate</label>
+                        <select id="capBaud">
+                            <option value="19200">19200 (Daktronics / Nevco)</option>
+                            <option value="9600">9600 (MP-70 / OES)</option>
+                            <option value="38400">38400</option>
+                            <option value="115200">115200</option>
+                            <option value="4800">4800</option>
+                            <option value="2400">2400</option>
+                            <option value="1200">1200</option>
+                            <option value="Unknown">Unknown</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="lbl">Serial Framing</label>
+                        <select id="capFraming">
+                            <option value="8N1">8N1 (Standard)</option>
+                            <option value="7E1">7E1</option>
+                            <option value="8E1">8E1</option>
+                            <option value="8O1">8O1</option>
+                            <option value="Unknown">Unknown</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid2 mt8">
+                    <div>
+                        <label class="lbl">Capture Source</label>
+                        <select id="capSourceMode" onchange="toggleCapUploadVisibility()">
+                            <option value="upload">Upload .bin / .log / .txt File</option>
+                            <option value="recorded">Use Latest Recorded .bin</option>
+                            <option value="live_buffer">Use Live Serial Buffer</option>
+                            <option value="request_only">Support Request Only (No Capture Yet)</option>
+                        </select>
+                    </div>
+                    <div id="capFileWrap">
+                        <label class="lbl">Raw Capture File (.bin / .log / .txt, max 4 MB)</label>
+                        <input class="input" type="file" id="capFileInput" accept=".bin,.log,.txt,.cap,.zip" onchange="readCaptureFileInput(this)">
+                        <div id="capFileMeta" style="font-size:0.72rem;color:#7dd3fc;margin-top:4px;">No file selected</div>
+                    </div>
+                </div>
+
+                <div class="mt8">
+                    <label class="lbl">Timeline of Scoreboard Changes During Capture</label>
+                    <textarea class="input" id="capTimeline" rows="3" style="width:100%;" placeholder="00:05 Clock running 19:55 -> 19:40 | 00:15 Home Goal (0 -> 1) | 00:25 Away Shot +1 | 00:35 Home Penalty #19 2:00"></textarea>
+                </div>
+
+                <div class="grid2 mt8" style="align-items:center;">
+                    <div>
+                        <label class="lbl">Optional Contact / GitHub Handle / Team</label>
+                        <input class="input" id="capContact" placeholder="@github-user or rink/team name">
+                    </div>
+                    <label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:#e0f2fe;padding-top:14px;">
+                        <input type="checkbox" id="capCanTest" checked>
+                        <span>I can test beta SLAP builds on this console at my rink</span>
+                    </label>
+                </div>
+
+                <div class="row mt12">
+                    <button class="btn btn-aqua" id="capSubmitBtn" onclick="submitScoreboardCapture()">Analyze &amp; Submit Capture</button>
+                    <span id="capSubmitState" style="font-size:0.78rem;color:#bae6fd;"></span>
+                </div>
+
+                <div id="capSubmitResult" style="display:none;margin-top:12px;padding:12px;border-radius:12px;background:rgba(4,14,28,0.84);border:1px solid rgba(125,211,252,0.35);font-size:0.78rem;color:#e0f2fe;"></div>
+
+                <div class="mt12">
+                    <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+                        <span class="lbl" style="margin:0;">Saved Local Capture Submissions</span>
+                        <button class="btn btn-sm" onclick="loadCaptureSubmissions()">Refresh List</button>
+                    </div>
+                    <table>
+                        <thead><tr><th>Date</th><th>Controller</th><th>Source</th><th>Bytes</th><th>Status / Link</th></tr></thead>
+                        <tbody id="capSubmissionsBody"><tr><td colspan="5" style="color:#94a3b8;">No local capture submissions yet.</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
         </section>
 
         <!-- TAB 6: OUTPUTS & DB -->
@@ -774,10 +914,14 @@
             document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
             document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabName}`));
             if (window.location.hash !== `#${tabName}`) history.replaceState(null, "", `#${tabName}`);
-            if (tabName === "protocol") pollSerialData();
+            if (tabName === "protocol") { pollSerialData(); loadCaptureSubmissions(); }
             if (tabName === "outputs") loadOutputsTab();
             if (tabName === "teams") loadSavedTeams();
             if (tabName === "playtest" && !playtestPacks.length) loadPlaytestList();
+        }
+        function jumpToCaptureSubmit() {
+            switchTab("protocol");
+            setTimeout(() => document.getElementById("captureSubmitCard")?.scrollIntoView({ behavior: "smooth", block: "start" }), 90);
         }
         window.addEventListener("hashchange", () => {
             const h = window.location.hash.replace("#", "");
@@ -1470,6 +1614,13 @@
                     `).join("");
                 }
                 if (s.replay) updateReplayUI(s.replay);
+                const recSt = s.recording;
+                const recLbl = document.getElementById("capRecStatusLbl");
+                if (recLbl && recSt) {
+                    recLbl.textContent = recSt.recording
+                        ? `RECORDING: ${recSt.bytes_recorded || 0} bytes (${recSt.path || "capture.bin"})`
+                        : (recSt.path ? `Last capture: ${recSt.bytes_recorded || 0} bytes (${recSt.path})` : "Recorder idle");
+                }
                 const protoEl = document.getElementById("protoPill");
                 const det = s.detection?.detected_variant || "waiting";
                 protoEl.querySelector("span:last-child").textContent = `MP-70: ${det.toUpperCase()}`;
@@ -1478,6 +1629,104 @@
         }
         function startRec() { apiPost("/api/system/serial/record/start", {}).then(() => toast("Raw .bin recording started")); }
         function stopRec() { apiPost("/api/system/serial/record/stop", {}).then(() => toast("Recording stopped")); }
+
+        let capUploadB64 = null;
+        let capUploadFilename = null;
+        function toggleCapUploadVisibility() {
+            const mode = document.getElementById("capSourceMode")?.value || "upload";
+            const wrap = document.getElementById("capFileWrap");
+            if (wrap) wrap.style.display = mode === "upload" ? "block" : "none";
+        }
+        function readCaptureFileInput(input) {
+            const file = input.files && input.files[0];
+            const meta = document.getElementById("capFileMeta");
+            if (!file) { capUploadB64 = null; capUploadFilename = null; if (meta) meta.textContent = "No file selected"; return; }
+            if (file.size > 4 * 1024 * 1024) {
+                toast("Capture file exceeds 4 MB limit", true);
+                input.value = "";
+                return;
+            }
+            capUploadFilename = file.name;
+            const reader = new FileReader();
+            reader.onload = () => {
+                capUploadB64 = reader.result;
+                if (meta) meta.textContent = `Loaded ${file.name} (${file.size} bytes)`;
+            };
+            reader.readAsDataURL(file);
+        }
+        async function submitScoreboardCapture() {
+            const btn = document.getElementById("capSubmitBtn");
+            const stEl = document.getElementById("capSubmitState");
+            const resEl = document.getElementById("capSubmitResult");
+            const mode = document.getElementById("capSourceMode").value;
+            if (mode === "upload" && !capUploadB64) {
+                toast("Select a .bin/.log/.txt file or switch Capture Source mode", true);
+                return;
+            }
+            btn.disabled = true;
+            stEl.textContent = "Analyzing wire bytes and preparing submission...";
+            const resp = await apiPost("/api/system/submit-capture", {
+                manufacturer: document.getElementById("capMfr").value,
+                model: document.getElementById("capModel").value,
+                sport: document.getElementById("capSport").value,
+                connection_type: document.getElementById("capConn").value,
+                baud_rate: document.getElementById("capBaud").value,
+                serial_framing: document.getElementById("capFraming").value,
+                timeline_notes: document.getElementById("capTimeline").value,
+                contact: document.getElementById("capContact").value,
+                can_test_builds: document.getElementById("capCanTest").checked,
+                source_mode: mode,
+                filename: capUploadFilename,
+                capture_base64: mode === "upload" ? capUploadB64 : null
+            });
+            btn.disabled = false;
+            if (!resp || resp.status !== "ok") {
+                stEl.textContent = resp?.error || "Submission failed";
+                return;
+            }
+            stEl.textContent = resp.submitted ? "GitHub issue created." : "Bundle archived locally & pre-filled GitHub link ready.";
+            const a = resp.analysis || {};
+            const hints = (a.detected_hints || []).map(h => `<div>&bull; ${h}</div>`).join("");
+            const issueHtml = resp.submitted && resp.issue_url
+                ? `<a class="btn btn-sm btn-green" href="${resp.issue_url}" target="_blank">View GitHub Issue</a>`
+                : `<a class="btn btn-sm btn-cyan" href="${resp.prefill_url}" target="_blank">Open Pre-Filled GitHub Issue</a>`;
+            resEl.style.display = "block";
+            resEl.innerHTML = `
+                <div style="font-weight:900;color:#fde047;margin-bottom:6px;">Wire Byte Forensics (${a.total_bytes || 0} bytes | Printable ASCII: ${a.printable_ascii_pct || 0}% | Est. Frame: ${a.candidate_frame_len ? a.candidate_frame_len + "B" : "--"})</div>
+                <div style="margin-bottom:6px;">SOH: ${a.soh_count || 0} | STX: ${a.stx_count || 0} | ETX: ${a.etx_count || 0} | EOT: ${a.eot_count || 0} | CR: ${a.cr_count || 0} | LF: ${a.lf_count || 0} | High-Bit: ${a.high_bit_count || 0}</div>
+                <div style="color:#7dd3fc;margin-bottom:8px;">${hints}</div>
+                ${a.hex_preview ? `<pre style="max-height:140px;overflow:auto;background:rgba(2,6,23,0.9);padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);font-size:0.72rem;white-space:pre;">${a.hex_preview.replace(/</g, "&lt;")}</pre>` : ""}
+                <div style="margin-top:8px;">Saved local bundle: <code>${resp.saved_dir || ""}</code></div>
+                <div class="row mt8">
+                    ${issueHtml}
+                    <button class="btn btn-sm" id="capCopyMdBtn">Copy Submission Markdown</button>
+                </div>
+            `;
+            document.getElementById("capCopyMdBtn").onclick = () => {
+                navigator.clipboard?.writeText(resp.submission_markdown || "");
+                toast("Copied capture submission Markdown");
+            };
+            loadCaptureSubmissions();
+        }
+        async function loadCaptureSubmissions() {
+            const body = document.getElementById("capSubmissionsBody");
+            if (!body) return;
+            const d = await fetch("/api/system/captures/submissions").then(r => r.json()).catch(() => null);
+            const list = d?.submissions || [];
+            if (!list.length) {
+                body.innerHTML = `<tr><td colspan="5" style="color:#94a3b8;">No local capture submissions yet.</td></tr>`;
+                return;
+            }
+            body.innerHTML = list.map(s => `
+                <tr>
+                    <td style="font-size:0.74rem;">${s.created_at || ""}</td>
+                    <td><strong>${s.full_name || s.manufacturer || ""}</strong> (${s.sport || ""})</td>
+                    <td>${s.source_mode || ""}</td>
+                    <td>${s.bytes || 0} B</td>
+                    <td>${s.issue_url ? `<a href="${s.issue_url}" target="_blank" style="color:#6ee7b7;">GitHub Issue</a>` : `<a href="${s.prefill_url || "#"}" target="_blank" style="color:#7dd3fc;">Open Prefill</a>`}</td>
+                </tr>
+            `).join("");
+        }
         function updateReplayUI(r) {
             replayState = r;
             if (r.file) {

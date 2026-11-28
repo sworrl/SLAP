@@ -793,3 +793,118 @@ async fn test_possession_auto_goal_attribution_and_assist_chain() {
     assert_eq!(fb["number"], "00");
     assert_eq!(fb["attribution_source"], "scoreboard");
 }
+
+#[tokio::test]
+async fn test_scoreboard_capture_submission_and_wire_analysis() {
+    let dir = tempdir().unwrap();
+    let db = Database::open(Some(&dir.path().join("capture_sub.db"))).unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app = AppState::new(Config::default(), db, root);
+    let router = build_router(app);
+
+    // 1. Uploaded Daktronics-style RTD packet (SOH + STX + payload + ETX + EOT)
+    let fake_rtd: &[u8] = b"\x0100421\x02HOME 02 AWAY 01\x03\x04\x0100421\x02HOME 03 AWAY 01\x03\x04";
+    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut b64 = String::new();
+    for chunk in fake_rtd.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        b64.push(TBL[((n >> 18) & 63) as usize] as char);
+        b64.push(TBL[((n >> 12) & 63) as usize] as char);
+        b64.push(if chunk.len() > 1 { TBL[((n >> 6) & 63) as usize] as char } else { '=' });
+        b64.push(if chunk.len() > 2 { TBL[(n & 63) as usize] as char } else { '=' });
+    }
+
+    let sub_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/system/submit-capture")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "manufacturer": "Daktronics",
+                        "model": "All Sport 5000",
+                        "sport": "Hockey",
+                        "connection_type": "RS-232",
+                        "baud_rate": "19200",
+                        "serial_framing": "8N1",
+                        "timeline_notes": "Home goal 2 -> 3 midway through capture",
+                        "contact": "sworrl",
+                        "can_test_builds": true,
+                        "source_mode": "upload",
+                        "filename": "allsport5000.bin",
+                        "capture_base64": b64,
+                        "dry_run": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sub_res.status(), StatusCode::OK);
+    let sub_json: Value =
+        serde_json::from_slice(&sub_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(sub_json["status"], "ok");
+    assert_eq!(sub_json["analysis"]["total_bytes"], fake_rtd.len());
+    assert_eq!(sub_json["analysis"]["soh_count"], 2);
+    assert_eq!(sub_json["analysis"]["stx_count"], 2);
+    assert_eq!(sub_json["analysis"]["eot_count"], 2);
+    let hints = sub_json["analysis"]["detected_hints"].as_array().unwrap();
+    assert!(hints
+        .iter()
+        .any(|h| h.as_str().unwrap_or("").contains("Daktronics")));
+    assert!(sub_json["prefill_url"]
+        .as_str()
+        .unwrap_or("")
+        .contains("scoreboard-support"));
+    let saved_cap = sub_json["capture_file_path"].as_str().expect("capture file written");
+    assert!(PathBuf::from(saved_cap).exists(), "saved capture file must exist");
+
+    // 2. Request-only mode (no raw bytes yet)
+    let req_only = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/system/submit-capture")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "manufacturer": "OES",
+                        "model": "ISC9000",
+                        "sport": "Hockey",
+                        "source_mode": "request_only",
+                        "timeline_notes": "Rink has OES console on wall, cable coming next week",
+                        "dry_run": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(req_only.status(), StatusCode::OK);
+    let req_json: Value =
+        serde_json::from_slice(&req_only.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(req_json["analysis"]["total_bytes"], 0);
+
+    // 3. List saved local submissions via REST
+    let list_res = router
+        .oneshot(
+            Request::builder()
+                .uri("/api/system/captures/submissions")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list_json: Value =
+        serde_json::from_slice(&list_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert!(list_json["submissions"].as_array().unwrap().len() >= 2);
+}
