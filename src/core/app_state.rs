@@ -1,4 +1,6 @@
+use chrono::Utc;
 use serde::Serialize;
+use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Write;
@@ -164,11 +166,192 @@ impl FpsTracker {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PossessionTouch {
+    pub team: String,
+    pub number: String,
+    pub name: String,
+    pub source: String,
+    pub confidence: f32,
+    pub updated_at_ms: i64,
+    #[serde(skip)]
+    pub touched_instant: Option<Instant>,
+}
+
+pub struct PossessionTracker {
+    pub enabled: bool,
+    pub ttl_secs: u64,
+    pub min_confidence: f32,
+    pub current: Option<PossessionTouch>,
+    pub recent_touches: VecDeque<PossessionTouch>,
+}
+
+impl Default for PossessionTracker {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            ttl_secs: 15,
+            min_confidence: 0.50,
+            current: None,
+            recent_touches: VecDeque::with_capacity(8),
+        }
+    }
+}
+
+impl PossessionTracker {
+    pub fn set_touch(
+        &mut self,
+        team: &str,
+        number: &str,
+        name: &str,
+        source: &str,
+        confidence: f32,
+        ttl_override: Option<u64>,
+    ) -> bool {
+        let norm_team = team.trim().to_ascii_lowercase();
+        if norm_team != "home" && norm_team != "away" {
+            return false;
+        }
+        let norm_src = if source.trim().is_empty() {
+            "manual".to_string()
+        } else {
+            source.trim().to_ascii_lowercase()
+        };
+        let clamped_conf = confidence.clamp(0.0, 1.0);
+        if norm_src == "vision" && clamped_conf < self.min_confidence {
+            return false;
+        }
+        if let Some(t) = ttl_override {
+            self.ttl_secs = t.clamp(3, 120);
+        }
+        let touch = PossessionTouch {
+            team: norm_team.clone(),
+            number: number.trim().to_string(),
+            name: name.trim().to_string(),
+            source: norm_src,
+            confidence: clamped_conf,
+            updated_at_ms: Utc::now().timestamp_millis(),
+            touched_instant: Some(Instant::now()),
+        };
+
+        let same_as_front = self
+            .recent_touches
+            .front()
+            .map(|f| f.team == touch.team && f.number == touch.number)
+            .unwrap_or(false);
+        if same_as_front {
+            if let Some(f) = self.recent_touches.front_mut() {
+                *f = touch.clone();
+            }
+        } else {
+            self.recent_touches.push_front(touch.clone());
+            while self.recent_touches.len() > 6 {
+                self.recent_touches.pop_back();
+            }
+        }
+        self.current = Some(touch);
+        true
+    }
+
+    pub fn clear(&mut self) {
+        self.current = None;
+        self.recent_touches.clear();
+    }
+
+    fn compute_assists(&self, team: &str, scorer_num: &str) -> Vec<String> {
+        let assist_window = (self.ttl_secs + 12) as f64;
+        let mut out = Vec::new();
+        for t in &self.recent_touches {
+            if t.team != team || t.number == scorer_num {
+                continue;
+            }
+            if let Some(inst) = t.touched_instant {
+                if inst.elapsed().as_secs_f64() > assist_window {
+                    continue;
+                }
+            }
+            let formatted = if t.name.is_empty() {
+                format!("#{}", t.number)
+            } else {
+                format!("#{} {}", t.number, t.name)
+            };
+            if !out.contains(&formatted) {
+                out.push(formatted);
+            }
+            if out.len() >= 2 {
+                break;
+            }
+        }
+        out
+    }
+
+    pub fn is_fresh_now(&self) -> (bool, f64) {
+        let Some(cur) = &self.current else {
+            return (false, 0.0);
+        };
+        let Some(inst) = cur.touched_instant else {
+            return (false, 0.0);
+        };
+        let elapsed = inst.elapsed().as_secs_f64();
+        let ttl = self.ttl_secs as f64;
+        if elapsed <= ttl {
+            (true, (ttl - elapsed).max(0.0))
+        } else {
+            (false, 0.0)
+        }
+    }
+
+    pub fn snapshot(&self) -> Value {
+        let (is_fresh, rem) = self.is_fresh_now();
+        let assists = if is_fresh {
+            if let Some(cur) = &self.current {
+                self.compute_assists(&cur.team, &cur.number)
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
+        json!({
+            "enabled": self.enabled,
+            "ttl_secs": self.ttl_secs,
+            "min_confidence": self.min_confidence,
+            "is_fresh": is_fresh,
+            "remaining_secs": (rem * 10.0).round() / 10.0,
+            "current": self.current,
+            "assists_preview": assists,
+            "recent_touches": self.recent_touches
+        })
+    }
+
+    pub fn resolve_goal_attribution(
+        &mut self,
+        scoring_team: &str,
+    ) -> Option<(String, String, Vec<String>, String)> {
+        if !self.enabled {
+            return None;
+        }
+        let (is_fresh, _) = self.is_fresh_now();
+        if !is_fresh {
+            return None;
+        }
+        let cur = self.current.as_ref()?.clone();
+        if cur.team != scoring_team {
+            return None;
+        }
+        let assists = self.compute_assists(&cur.team, &cur.number);
+        let res = (cur.number.clone(), cur.name.clone(), assists, cur.source.clone());
+        self.clear();
+        Some(res)
+    }
+}
+
 pub struct AppState {
     pub config: RwLock<Config>,
     pub system: RwLock<SystemState>,
     pub parser: Mutex<MP70Parser>,
     pub hockey: Mutex<HockeyLogic>,
+    pub possession: Mutex<PossessionTracker>,
     pub roster: RwLock<RosterData>,
     pub db: Mutex<Database>,
     pub caspar: Mutex<CasparClient>,
@@ -202,6 +385,7 @@ impl AppState {
             system: RwLock::new(sys),
             parser: Mutex::new(MP70Parser::new(proto)),
             hockey: Mutex::new(HockeyLogic::new()),
+            possession: Mutex::new(PossessionTracker::default()),
             roster: RwLock::new(roster),
             db: Mutex::new(db),
             caspar: Mutex::new(caspar),
@@ -419,6 +603,24 @@ pub fn apply_mp70_packet(app: &AppState, packet: &[u8], emit_goal_splash: bool) 
                 let cfg = app.config.read().unwrap();
                 if team_lc == "away" { cfg.away_team.clone() } else { cfg.home_team.clone() }
             };
+            let attributed = app
+                .possession
+                .lock()
+                .ok()
+                .and_then(|mut p| p.resolve_goal_attribution(&team_lc));
+            let (scorer_num, scorer_name, assists, attr_source) = match attributed {
+                Some((num, nm, ast, src)) => {
+                    let display_name = if nm.is_empty() {
+                        app.lookup_player_name(&team_lc, &num).unwrap_or_else(|| team_cfg.name.clone())
+                    } else {
+                        nm
+                    };
+                    (num, display_name, ast, src)
+                }
+                None => ("00".to_string(), team_cfg.name.clone(), Vec::new(), "scoreboard".to_string()),
+            };
+            let poss_snap = app.possession.lock().unwrap().snapshot();
+            app.emit("possession_update", poss_snap);
             app.emit(
                 "goal",
                 serde_json::json!({
@@ -427,9 +629,10 @@ pub fn apply_mp70_packet(app: &AppState, packet: &[u8], emit_goal_splash: bool) 
                     "logo": team_cfg.logo,
                     "primary_color": team_cfg.primary_color,
                     "secondary_color": team_cfg.secondary_color,
-                    "number": "00",
-                    "name": team_cfg.name,
-                    "assists": [],
+                    "number": scorer_num,
+                    "name": scorer_name,
+                    "assists": assists,
+                    "attribution_source": attr_source,
                     "period": gd.period,
                     "time": gd.clock,
                     "duration": 5000

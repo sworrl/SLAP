@@ -67,6 +67,17 @@ pub struct SavedTeam {
     pub players: Vec<RosterPlayer>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthorizedDevice {
+    pub id: i64,
+    pub device_name: String,
+    pub status: String,
+    pub ip_address: String,
+    pub user_agent: String,
+    pub created_at: Option<String>,
+    pub last_seen: Option<String>,
+}
+
 pub fn default_db_path() -> PathBuf {
     let base = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
     base.join("slap").join("slap.db")
@@ -186,6 +197,16 @@ impl Database {
                 assists INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(team_id, number),
                 FOREIGN KEY (team_id) REFERENCES saved_teams(id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS authorized_devices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_name TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL DEFAULT 'pending',
+                ip_address TEXT NOT NULL DEFAULT '',
+                user_agent TEXT NOT NULL DEFAULT '',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                last_seen TEXT DEFAULT CURRENT_TIMESTAMP
             );
             ",
         )
@@ -660,6 +681,109 @@ impl Database {
             .execute("DELETE FROM saved_teams WHERE id = ?1", [id])
             .map_err(|e| e.to_string())?;
         Ok(n > 0)
+    }
+
+    pub fn list_devices(&self) -> Result<Vec<AuthorizedDevice>, String> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, device_name, status, ip_address, user_agent, created_at, last_seen
+                 FROM authorized_devices ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, id DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(AuthorizedDevice {
+                    id: r.get(0)?,
+                    device_name: r.get(1)?,
+                    status: r.get(2)?,
+                    ip_address: r.get(3)?,
+                    user_agent: r.get(4)?,
+                    created_at: r.get(5)?,
+                    last_seen: r.get(6)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    }
+
+    pub fn find_device_by_token_hash(&self, token_hash: &str) -> Result<Option<AuthorizedDevice>, String> {
+        let conn = self.connect()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, device_name, status, ip_address, user_agent, created_at, last_seen
+                 FROM authorized_devices WHERE token_hash = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt
+            .query_map([token_hash], |r| {
+                Ok(AuthorizedDevice {
+                    id: r.get(0)?,
+                    device_name: r.get(1)?,
+                    status: r.get(2)?,
+                    ip_address: r.get(3)?,
+                    user_agent: r.get(4)?,
+                    created_at: r.get(5)?,
+                    last_seen: r.get(6)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        if let Some(r) = rows.next() {
+            Ok(Some(r.map_err(|e| e.to_string())?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn insert_device(
+        &self,
+        device_name: &str,
+        token_hash: &str,
+        status: &str,
+        ip_address: &str,
+        user_agent: &str,
+    ) -> Result<i64, String> {
+        let conn = self.connect()?;
+        conn.execute(
+            "INSERT INTO authorized_devices (device_name, token_hash, status, ip_address, user_agent)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![device_name, token_hash, status, ip_address, user_agent],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn set_device_status(&self, id: i64, status: &str) -> Result<bool, String> {
+        let conn = self.connect()?;
+        let n = conn
+            .execute(
+                "UPDATE authorized_devices SET status = ?1, last_seen = CURRENT_TIMESTAMP WHERE id = ?2",
+                params![status, id],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(n > 0)
+    }
+
+    pub fn revoke_all_devices(&self) -> Result<usize, String> {
+        let conn = self.connect()?;
+        conn.execute(
+            "UPDATE authorized_devices SET status = 'revoked' WHERE status != 'revoked'",
+            [],
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn touch_device_seen(&self, id: i64, ip_address: &str) -> Result<(), String> {
+        let conn = self.connect()?;
+        let _ = conn.execute(
+            "UPDATE authorized_devices SET last_seen = CURRENT_TIMESTAMP, ip_address = CASE WHEN ?1 != '' THEN ?1 ELSE ip_address END WHERE id = ?2",
+            params![ip_address, id],
+        );
+        Ok(())
     }
 }
 

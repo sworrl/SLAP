@@ -20,6 +20,7 @@
     </script>
     <script src="/js/slap-ws.js"></script>
     <script src="/js/arena-sfx.js"></script>
+    <script src="/js/issue-reporter.js"></script>
 </head>
 <body>
     <div class="aero-orbs"></div>
@@ -63,31 +64,44 @@
 
         <div class="top-actions">
             <button class="btn btn-sm" id="guideToggleBtn" onclick="toggleWelcomeGuide()">Quick Guide</button>
-            <button class="btn btn-sm btn-cyan" onclick="openRemoteModal()">Phone Remote</button>
+            <button class="btn btn-sm btn-cyan" id="remoteTopBtn" onclick="openRemoteModal()">Phone Remote</button>
+            <button class="btn btn-sm btn-red" onclick="openSlapIssueModal('desktop_topbar')">Report Issue</button>
             <button class="btn btn-sm" id="sfxBtn" onclick="toggleSfx()">SFX: OFF</button>
             <button class="btn btn-sm btn-green" id="bugBtn" onclick="toggleBug()">Bug: ON AIR</button>
             <a class="btn btn-sm" href="/docs">Docs</a>
         </div>
     </header>
 
-    <!-- Phone LAN Remote QR Pairing Modal -->
+    <!-- Phone LAN Remote QR Pairing & Device ACL Modal -->
     <div class="modal-backdrop" id="remoteModal" onclick="if(event.target===this)closeRemoteModal()">
-        <div class="modal-card">
+        <div class="modal-card" style="max-width:480px;max-height:92vh;overflow:auto;">
             <div class="card-header">
-                <div class="card-title">Phone LAN Remote Pairing</div>
+                <div class="card-title">Phone Remote &amp; Device Access Control</div>
                 <button class="btn btn-sm" onclick="closeRemoteModal()">Close</button>
             </div>
             <div class="qr-box">
                 <img id="remoteQrImg" src="/api/system/qr.svg" alt="SLAP Phone Remote QR Code">
             </div>
-            <label class="lbl mt12">Scan With Phone Camera or Open on Wi-Fi LAN</label>
+            <div class="acl-pin-bar mt12">
+                <div>
+                    <div style="font-size:0.65rem;font-weight:800;text-transform:uppercase;color:#bae6fd;">6-Digit Pairing PIN</div>
+                    <div id="aclPinCode" style="font-size:1.45rem;font-weight:900;letter-spacing:0.2em;color:#fde047;">------</div>
+                </div>
+                <button class="btn btn-sm btn-amber" onclick="rotateAclPin()">Rotate PIN &amp; QR</button>
+            </div>
+            <label class="lbl mt12">Scan QR or Open on Wi-Fi LAN</label>
             <div class="row mt8" style="flex-wrap:nowrap;">
                 <input class="input" id="remoteLanUrl" readonly value="Loading LAN URL...">
                 <button class="btn btn-aqua btn-sm" onclick="copyRemoteUrl()">Copy</button>
                 <a class="btn btn-green btn-sm" href="/remote" target="_blank">Open</a>
             </div>
-            <div id="remoteNetWarn" style="font-size:0.75rem;color:#bae6fd;margin-top:10px;line-height:1.45;">
-                Connect your phone to the same Wi-Fi network as this computer. On Windows, allow Private network access if Windows Defender Firewall prompts on first run.
+            <div class="card-header mt12" style="margin-bottom:8px;padding-bottom:6px;">
+                <div class="card-title" style="font-size:0.72rem;">Authorized &amp; Pending Devices</div>
+                <button class="btn btn-sm btn-red" onclick="revokeAllAcl()">Revoke All</button>
+            </div>
+            <div id="aclDeviceList" class="acl-list"><div style="color:#94a3b8;font-size:0.78rem;">No external phones paired yet.</div></div>
+            <div id="remoteNetWarn" style="font-size:0.74rem;color:#bae6fd;margin-top:10px;line-height:1.45;">
+                Only approved phones or localhost can control the scoreboard. Connect your phone to the same Wi-Fi LAN and scan the QR code or enter the PIN.
             </div>
         </div>
     </div>
@@ -149,6 +163,22 @@
                     <button class="chk-pill" id="chkFeed" onclick="connectFirstSerialOrScroll()"><span class="chk-dot"></span><span>2. Connect Scoreboard or Test Feed</span></button>
                     <button class="chk-pill" id="chkObs" onclick="copyObsScorebugUrl()"><span class="chk-dot"></span><span>3. Add /scorebug to OBS</span></button>
                     <button class="chk-pill" id="chkPhone" onclick="openRemoteModal(); markGuideStep('phone')"><span class="chk-dot"></span><span>4. Pair Phone Remote on Wi-Fi</span></button>
+                </div>
+
+                <!-- Automated Component Detection & One-Click Auto-Installer -->
+                <div class="readiness-wrap">
+                    <div class="readiness-head">
+                        <div class="row" style="gap:8px;">
+                            <span style="font-size:0.74rem;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;color:#e0f2fe;">System Readiness &amp; Auto-Installer</span>
+                            <span class="pill ok" id="readinessBadge"><span class="dot"></span><span>SCANNING...</span></span>
+                        </div>
+                        <div class="row">
+                            <button class="btn btn-sm" onclick="loadComponentsReadiness()">Re-Scan Hardware</button>
+                            <button class="btn btn-sm btn-green" id="autoInstallAllBtn" style="display:none;" onclick="runInstallAction('install_all')">Auto-Install Missing</button>
+                        </div>
+                    </div>
+                    <div id="installTaskStrip" class="install-strip" style="display:none;"></div>
+                    <div class="readiness-grid" id="readinessGrid"></div>
                 </div>
             </div>
 
@@ -233,6 +263,37 @@
                             </div>
                             <div id="jAwayPens"><div style="color:#94a3b8;">No active penalties</div></div>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live On-The-Fly Possession & MP-70 Auto-Goal Attribution -->
+            <div class="card poss-card">
+                <div class="card-header">
+                    <div class="card-title">Live Puck Possession &amp; Auto-Goal Attribution (Operator + Vision API)</div>
+                    <div class="row">
+                        <button class="btn btn-sm btn-green" id="dPossAutoBtn" onclick="togglePossAuto()">Auto-Call: ON</button>
+                        <select id="dPossTtlSel" style="width:92px;padding:4px 8px;font-size:0.72rem;" onchange="setPossTtl(this.value)">
+                            <option value="10">10s Hold</option>
+                            <option value="15" selected>15s Hold</option>
+                            <option value="25">25s Hold</option>
+                        </select>
+                        <button class="btn btn-sm" onclick="apiPost('/api/possession/clear', {})">Clear</button>
+                    </div>
+                </div>
+                <div class="poss-meta-row">
+                    <div id="dPossStatus" style="font-size:0.84rem;font-weight:900;color:#fde047;">IDLE (Scoreboard goals default to #00 Team Goal)</div>
+                    <div id="dPossAssists" style="font-size:0.75rem;color:#7dd3fc;">POST /api/possession ready for CV / phone spotter</div>
+                </div>
+                <div class="poss-track"><div class="poss-fill" id="dPossBar"></div></div>
+                <div class="poss-teams-grid">
+                    <div>
+                        <label class="lbl">Home Possession Chips (1-Tap)</label>
+                        <div class="poss-chip-wrap" id="dHomeChips"></div>
+                    </div>
+                    <div>
+                        <label class="lbl">Away Possession Chips (1-Tap)</label>
+                        <div class="poss-chip-wrap" id="dAwayChips"></div>
                     </div>
                 </div>
             </div>
@@ -752,12 +813,13 @@
             document.getElementById("remoteQrImg").src = "/api/system/qr.svg?t=" + Date.now();
             const net = await fetch("/api/system/network").then(r => r.json()).catch(() => null);
             if (net) {
-                document.getElementById("remoteLanUrl").value = net.remote_url;
+                document.getElementById("remoteLanUrl").value = net.pair_remote_url || net.remote_url;
                 if (!net.has_lan_ip) {
                     document.getElementById("remoteNetWarn").textContent =
                         "No non-loopback LAN IPv4 address was detected. Connect Wi-Fi or Ethernet, then reopen this modal.";
                 }
             }
+            await loadAclDevices();
         }
         function closeRemoteModal() {
             document.getElementById("remoteModal").classList.remove("open");
@@ -766,6 +828,127 @@
             const inp = document.getElementById("remoteLanUrl");
             navigator.clipboard?.writeText(inp.value);
             toast("Copied Phone Remote URL");
+        }
+
+        async function loadAclDevices() {
+            const data = await fetch("/api/acl/devices").then(r => r.json()).catch(() => null);
+            if (!data) return;
+            if (data.pairing) {
+                document.getElementById("aclPinCode").textContent = data.pairing.pin;
+            }
+            if (data.pair_remote_url) {
+                document.getElementById("remoteLanUrl").value = data.pair_remote_url;
+            }
+            const list = data.devices || [];
+            const pendingCount = list.filter(d => d.status === "pending").length;
+            const topBtn = document.getElementById("remoteTopBtn");
+            if (topBtn) {
+                topBtn.textContent = pendingCount ? `Phone Remote (${pendingCount} pending)` : "Phone Remote";
+                topBtn.className = "btn btn-sm " + (pendingCount ? "btn-gold" : "btn-cyan");
+            }
+            const el = document.getElementById("aclDeviceList");
+            if (!list.length) {
+                el.innerHTML = `<div style="color:#94a3b8;font-size:0.78rem;">No external phones paired yet.</div>`;
+                return;
+            }
+            el.innerHTML = list.map(d => {
+                const badgeColor = d.status === "approved" ? "#34d399" : (d.status === "pending" ? "#fde047" : "#fb7185");
+                return `
+                    <div class="acl-item">
+                        <div style="min-width:0;flex:1;">
+                            <div style="font-size:0.8rem;font-weight:900;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${d.device_name}</div>
+                            <div style="font-size:0.68rem;color:#93c5fd;">${d.ip_address || "--"} &middot; <span style="color:${badgeColor};font-weight:900;">${d.status.toUpperCase()}</span></div>
+                        </div>
+                        <div class="row" style="gap:5px;flex-shrink:0;">
+                            ${d.status !== "approved" ? `<button class="btn btn-sm btn-green" onclick="approveAclDevice(${d.id})">Approve</button>` : ""}
+                            ${d.status !== "revoked" ? `<button class="btn btn-sm btn-red" onclick="revokeAclDevice(${d.id})">Revoke</button>` : ""}
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+        async function rotateAclPin() {
+            await apiPost("/api/acl/rotate", {});
+            document.getElementById("remoteQrImg").src = "/api/system/qr.svg?t=" + Date.now();
+            await loadAclDevices();
+            toast("Rotated Pairing PIN & QR Code");
+        }
+        async function approveAclDevice(id) {
+            await apiPost(`/api/acl/approve/${id}`, {});
+            await loadAclDevices();
+            toast("Approved phone remote access");
+        }
+        async function revokeAclDevice(id) {
+            await apiPost(`/api/acl/revoke/${id}`, {});
+            await loadAclDevices();
+            toast("Revoked phone remote access");
+        }
+        async function revokeAllAcl() {
+            await apiPost("/api/acl/revoke-all", {});
+            await loadAclDevices();
+            toast("Revoked all paired phones");
+        }
+
+        let installPollTimer = null;
+        async function loadComponentsReadiness() {
+            const data = await fetch("/api/system/components").then(r => r.json()).catch(() => null);
+            if (!data || !data.components) return;
+            const s = data.summary || { ok: 0, total: 0, missing: 0, installable: 0 };
+            const badge = document.getElementById("readinessBadge");
+            badge.className = "pill " + (s.missing > 0 ? "warn" : "ok");
+            badge.querySelector("span:last-child").textContent = `${s.ok}/${s.total} READY`;
+            const allBtn = document.getElementById("autoInstallAllBtn");
+            if (allBtn) allBtn.style.display = s.installable > 0 ? "inline-flex" : "none";
+
+            document.getElementById("readinessGrid").innerHTML = data.components.map(c => `
+                <div class="comp-card ${c.status}">
+                    <div>
+                        <div class="comp-head">
+                            <span>${c.name}</span>
+                            <span class="comp-dot ${c.status}"></span>
+                        </div>
+                        <div class="comp-detail mt8" style="margin-top:4px;">${c.detail}</div>
+                        <div class="comp-hint" style="margin-top:3px;">${c.hint}</div>
+                    </div>
+                    <div class="row" style="gap:6px;margin-top:4px;">
+                        ${c.can_install && c.install_action ? `<button class="btn btn-sm btn-green" onclick="runInstallAction('${c.install_action}')">${c.install_label || "Install"}</button>` : ""}
+                        ${c.secondary_action ? `<button class="btn btn-sm btn-aqua" onclick="runInstallAction('${c.secondary_action}')">${c.secondary_label || "Action"}</button>` : ""}
+                    </div>
+                </div>
+            `).join("");
+        }
+
+        async function runInstallAction(action) {
+            const data = await apiPost("/api/system/install", { action });
+            if (!data || !data.task) return;
+            renderInstallTask(data.task);
+            if (data.task.running) {
+                if (installPollTimer) clearInterval(installPollTimer);
+                installPollTimer = setInterval(async () => {
+                    const st = await fetch("/api/system/install/status").then(r => r.json()).catch(() => null);
+                    if (st && st.task) {
+                        renderInstallTask(st.task);
+                        if (!st.task.running) {
+                            clearInterval(installPollTimer);
+                            installPollTimer = null;
+                            loadComponentsReadiness();
+                        }
+                    }
+                }, 1000);
+            } else {
+                loadComponentsReadiness();
+            }
+        }
+
+        function renderInstallTask(task) {
+            const el = document.getElementById("installTaskStrip");
+            if (!task || task.status === "idle") {
+                el.style.display = "none";
+                return;
+            }
+            el.style.display = "block";
+            el.style.borderColor = task.status === "error" ? "rgba(251,113,133,0.75)" : "rgba(125,211,252,0.55)";
+            el.textContent = `${task.running ? "Working: " : ""}${task.message}`;
         }
 
         const guideStepsDone = {
@@ -1195,6 +1378,7 @@
             };
             fillSel("homeScorerSel", latestRoster.home?.players);
             fillSel("awayScorerSel", latestRoster.away?.players);
+            renderDesktopPossChips();
 
             const draw = (side, players, elId) => {
                 document.getElementById(elId).innerHTML = (players || []).map(p => `
@@ -1404,9 +1588,10 @@
             const el = document.getElementById("wsPill");
             el.className = "pill err"; el.querySelector("span:last-child").textContent = "WS OFFLINE";
         });
-        ws.on("state_update", applyStateUpdate);
+        ws.on("state_update", s => { window.latestState = s; applyStateUpdate(s); });
         ws.on("teams_update", t => {
             latestTeams = t;
+            window.latestTeams = t;
             if (t.home) {
                 document.documentElement.style.setProperty("--home-primary", t.home.primary_color || "#1d6ce0");
                 document.documentElement.style.setProperty("--home-secondary", t.home.secondary_color || "#0f3f8f");
@@ -1421,7 +1606,75 @@
             }
             applyTeamsToForm(t);
         });
+        let dPossSnap = { enabled: true, ttl_secs: 15, is_fresh: false, remaining_secs: 0, current: null, assists_preview: [] };
+        let dPossAt = Date.now();
+        function renderDesktopPossChips() {
+            const cur = dPossSnap.is_fresh ? dPossSnap.current : null;
+            const build = (side, elId) => {
+                const list = (side === "away" ? latestRoster.away?.players : latestRoster.home?.players) || [];
+                const el = document.getElementById(elId);
+                if (!el) return;
+                el.innerHTML = list.map(p => {
+                    const active = cur && cur.team === side && cur.number === p.number ? " active" : "";
+                    return `<button class="d-chip ${side}${active}" onclick="tapDesktopPoss('${side}','${p.number}')">#${p.number} ${p.name}</button>`;
+                }).join("");
+            };
+            build("home", "dHomeChips");
+            build("away", "dAwayChips");
+        }
+        function applyDesktopPossession(p) {
+            if (!p) return;
+            dPossSnap = p;
+            dPossAt = Date.now();
+            const btn = document.getElementById("dPossAutoBtn");
+            if (btn) {
+                btn.textContent = p.enabled ? "Auto-Call: ON" : "Auto-Call: OFF";
+                btn.className = "btn btn-sm " + (p.enabled ? "btn-green" : "");
+            }
+            const ttlSel = document.getElementById("dPossTtlSel");
+            if (ttlSel && [10, 15, 25].includes(p.ttl_secs)) ttlSel.value = String(p.ttl_secs);
+            refreshDesktopPossBar();
+            renderDesktopPossChips();
+        }
+        function refreshDesktopPossBar() {
+            const st = document.getElementById("dPossStatus");
+            const ast = document.getElementById("dPossAssists");
+            const bar = document.getElementById("dPossBar");
+            if (!st || !bar) return;
+            const elapsed = (Date.now() - dPossAt) / 1000;
+            const rem = Math.max(0, (dPossSnap.remaining_secs || 0) - elapsed);
+            const ttl = dPossSnap.ttl_secs || 15;
+            if (dPossSnap.enabled && dPossSnap.is_fresh && dPossSnap.current && rem > 0) {
+                const c = dPossSnap.current;
+                const confStr = c.source === "vision" ? ` · CV ${Math.round((c.confidence || 0) * 100)}%` : ` · ${c.source.toUpperCase()}`;
+                st.textContent = `ACTIVE CARRIER: #${c.number} ${c.name || ""} (${c.team.toUpperCase()}${confStr}) · ${rem.toFixed(1)}s left`;
+                st.style.color = "#fde047";
+                ast.textContent = (dPossSnap.assists_preview || []).length
+                    ? `Predicted Assists: ${dPossSnap.assists_preview.join(", ")}`
+                    : "Tap next passer/shooter or wait for MP-70 score jump";
+                bar.style.width = `${Math.min(100, (rem / ttl) * 100)}%`;
+            } else {
+                st.textContent = dPossSnap.enabled
+                    ? "IDLE (Next MP-70 scoreboard goal defaults to #00 Team Goal)"
+                    : "Auto-Call PAUSED (MP-70 goals default to #00 Team Goal)";
+                st.style.color = "#bae6fd";
+                ast.textContent = "POST /api/possession ready for CV / phone spotter";
+                bar.style.width = "0%";
+            }
+        }
+        function tapDesktopPoss(team, number) { apiPost("/api/possession", { team, number, source: "manual" }); }
+        function togglePossAuto() { apiPost("/api/possession/config", { enabled: !dPossSnap.enabled }); }
+        function setPossTtl(v) { apiPost("/api/possession/config", { ttl_secs: parseInt(v, 10) || 15 }); }
+        setInterval(refreshDesktopPossBar, 350);
+
         ws.on("roster_update", renderRoster);
+        ws.on("possession_update", applyDesktopPossession);
+        ws.on("acl_update", data => {
+            loadAclDevices();
+            if (data && data.event === "requested") {
+                toast(`Phone access request from ${data.device_name || "Phone"} (open Phone Remote to approve)`);
+            }
+        });
         ws.on("goal", playGoalStage);
         ws.on("horn", h => {
             if (h.kind === "pp") window.arenaSfx.playPowerPlayStinger(false);
@@ -1429,6 +1682,7 @@
         });
 
         (function boot() {
+            const params = new URLSearchParams(window.location.search);
             const hash = window.location.hash.replace("#", "");
             if (["live", "playtest", "overlays", "teams", "protocol", "outputs"].includes(hash)) switchTab(hash);
             refreshPorts();
@@ -1438,8 +1692,14 @@
             loadPlaytestList();
             loadSavedTeams();
             loadGuideDiagnostics();
+            loadComponentsReadiness();
+            loadAclDevices();
+            fetch("/api/possession").then(r => r.json()).then(applyDesktopPossession).catch(() => {});
             pollSerialData();
             setInterval(pollSerialData, 800);
+            if (params.get("report") === "1" && window.openSlapIssueModal) {
+                setTimeout(() => window.openSlapIssueModal("tray_menu"), 600);
+            }
         })();
     </script>
 </body>

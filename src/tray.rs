@@ -40,6 +40,7 @@ mod win {
     const CMD_TOGGLE_SIM: usize = 1005;
     const CMD_GOAL_DEMO: usize = 1006;
     const CMD_OPEN_REMOTE: usize = 1007;
+    const CMD_REPORT_ISSUE: usize = 1008;
     const CMD_QUIT: usize = 1099;
 
     struct TrayContext {
@@ -181,6 +182,7 @@ mod win {
         let tog_bug = to_wide(if bug_on { "Hide Scorebug" } else { "Show Scorebug" });
         let tog_sim = to_wide(if sim_on { "Stop Simulator" } else { "Start Simulator" });
         let goal_demo = to_wide("Trigger Test Goal Fanfare");
+        let report_issue = to_wide("Report an Issue");
         let quit_lbl = to_wide("Quit SLAP");
 
         AppendMenuW(hmenu, MF_STRING, CMD_OPEN_UI, open_ui.as_ptr());
@@ -192,6 +194,7 @@ mod win {
         AppendMenuW(hmenu, MF_STRING, CMD_TOGGLE_SIM, tog_sim.as_ptr());
         AppendMenuW(hmenu, MF_STRING, CMD_GOAL_DEMO, goal_demo.as_ptr());
         AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
+        AppendMenuW(hmenu, MF_STRING, CMD_REPORT_ISSUE, report_issue.as_ptr());
         AppendMenuW(hmenu, MF_STRING, CMD_QUIT, quit_lbl.as_ptr());
 
         let mut pt: POINT = std::mem::zeroed();
@@ -207,6 +210,7 @@ mod win {
             CMD_OPEN_REMOTE => open_app_window(&format!("http://127.0.0.1:{}/remote", ctx.port)),
             CMD_OPEN_SCOREBUG => open_url(&format!("http://127.0.0.1:{}/scorebug", ctx.port)),
             CMD_OPEN_PROTOCOL => open_app_window(&format!("http://127.0.0.1:{}/#protocol", ctx.port)),
+            CMD_REPORT_ISSUE => open_app_window(&format!("http://127.0.0.1:{}/?desktop=1&report=1", ctx.port)),
             CMD_TOGGLE_BUG => {
                 {
                     let mut sys = ctx.app.system.write().unwrap();

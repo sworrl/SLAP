@@ -527,3 +527,97 @@ body.goal-flash::after {
     background: linear-gradient(180deg, rgba(225, 29, 72, 0.94), rgba(136, 19, 55, 0.96));
     border-color: rgba(254, 205, 211, 0.8);
 }
+
+/* Device ACL Lock / Pairing Gate */
+.acl-lock-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 160;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(2, 8, 20, 0.92);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+}
+.acl-lock-overlay.open { display: flex; }
+.acl-lock-card {
+    width: 100%;
+    max-width: 420px;
+    border-radius: 22px;
+    padding: 20px;
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.2), rgba(12, 34, 62, 0.92) 48%, rgba(4, 12, 24, 0.98) 100%);
+    border: 1px solid rgba(186, 230, 253, 0.45);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75), inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+}
+.acl-pin-input {
+    text-align: center;
+    font-size: 1.5rem;
+    font-weight: 900;
+    letter-spacing: 0.25em;
+}
+
+/* Live Puck Possession & Auto-Call Strip */
+.poss-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+.poss-readout {
+    font-size: 0.78rem;
+    font-weight: 900;
+    color: #fde047;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.poss-bar-track {
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+    margin-bottom: 8px;
+}
+.poss-bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #38bdf8, #fde047);
+    transition: width 0.25s linear;
+}
+.chip-row {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+}
+.chip-row::-webkit-scrollbar { display: none; }
+.j-chip {
+    flex-shrink: 0;
+    min-width: 46px;
+    min-height: 40px;
+    padding: 5px 9px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 900;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.05;
+}
+.j-chip small { font-size: 0.56rem; font-weight: 700; opacity: 0.85; max-width: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-chip.home { background: linear-gradient(180deg, color-mix(in srgb, var(--home-primary) 55%, rgba(255,255,255,0.12)), color-mix(in srgb, var(--home-secondary) 85%, #020812)); }
+.j-chip.away { background: linear-gradient(180deg, color-mix(in srgb, var(--away-primary) 55%, rgba(255,255,255,0.12)), color-mix(in srgb, var(--away-secondary) 85%, #020812)); }
+.j-chip.active {
+    border-color: #fde047;
+    box-shadow: 0 0 14px rgba(253, 224, 71, 0.7), inset 0 0 0 1px #fde047;
+    transform: scale(1.04);
+}

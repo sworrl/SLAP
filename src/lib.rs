@@ -1,3 +1,4 @@
+pub mod acl;
 pub mod config;
 pub mod core;
 pub mod db;
@@ -5,5 +6,6 @@ pub mod embedded;
 pub mod output;
 pub mod parser;
 pub mod serial;
+pub mod setup;
 pub mod tray;
 pub mod web;

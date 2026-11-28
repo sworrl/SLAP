@@ -56,12 +56,16 @@ Double-clicking `slap.exe` (or using the Desktop / Start Menu shortcuts) opens S
 
 The **Live Ops** tab opens with a **Guided Launchpad** card confirming `SLAP v3.0 IS RUNNING`, your local and phone LAN addresses, a 4-step game-day checklist, and one-click buttons to connect RS-232 serial, run the built-in simulator, launch the 1988 Red Wings video playtest, pair a phone remote, or copy the OBS Scorebug URL.
 
-## Phone Remote Control (LAN)
+Right below the checklist sits the **System Readiness & Auto-Installer** scanner (`GET /api/system/components`), which checks your USB-RS232 adapter (FTDI/CP210x/Prolific/CH340 chipset + Linux `dialout` permission), OBS Studio, the `SLAP_Broadcast.json` scene collection, Desktop/App shortcuts, Phone LAN / Private Firewall status, Local App Browser, SQLite DB, and optional CasparCG. Anything SLAP can install or configure itself (portable OBS Studio or `apt` OBS, the embedded OBS scene collection, desktop shortcuts, FTDI driver helper, `dialout` group fix, firewall rule) runs automatically in one click (`POST /api/system/install`).
+
+## Phone Remote Control, Device ACL, PWA, and Issue Reporting
 
 ![SLAP Mobile LAN Remote](docs/screenshots/mobile-remote.png)
 
 Point any phone on the same Wi-Fi network at `http://<PC-LAN-IP>:8080/remote` (or click **Phone Remote** in the top bar of the Control Room and scan the offline-generated QR code). Phones visiting the root URL `/` redirect to `/remote` automatically unless you tap **Open Full Desktop Control Room**.
 
+- **Device ACL (Phone Pairing & Revoke)**: Read-only scoreboard pages (`/` and `/remote`) stay viewable, while all scoreboard, overlay, goal, penalty, team, and installer control routes block unauthenticated LAN devices (`HTTP 403`) until the phone pairs via QR token, enters the rotating 6-digit PIN shown under **Phone Remote**, or gets approved in one click by the host operator. Paired devices use an `HttpOnly` SHA-256 token stored in SQLite (`authorized_devices`) and can be revoked individually or all at once (`Revoke All`) from localhost; ACL administration endpoints reject non-localhost callers even from paired phones.
+- **PWA + Shake-to-Report + Desktop Issue Reporter**: `/remote` registers `/sw.js` and `/manifest.json` so phones can install it via **Install Phone App** (`beforeinstallprompt` or iOS Add to Home Screen). Shaking your phone (or tapping **BUG** on mobile / **Report Issue** in the desktop top bar / tray menu) auto-captures a PNG screenshot plus full system diagnostics (SLAP version, component checks, live MP-70 game state, raw packet hex, and browser console errors), saves the bundle locally under `issue_reports/`, and submits to GitHub Issues via `gh` when signed in or opens a pre-filled GitHub Issue link (`POST /api/system/report-issue`).
 - **SCORE Deck**: Big team-colored `+1 HOME GOAL` and `+1 AWAY GOAL` pads, scorer dropdowns synced from the active roster, `+1` / `-1` shots and goal corrections, Scorebug `ON AIR` rocker, arena horn/stinger/buzzer bar, and `2m` / `4m` / `5m` quick penalty buttons.
 - **GFX Deck**: Two-column switcher keys for Goal Fanfare, Power Play bugs, Penalty Box, Instant Replay, Game Intro, Period Summary, Three Stars, Player Card, Ticker, and `CLEAR ALL OVERLAYS`.
 - **CLOCK Deck**: Period selector (`1`, `2`, `3`, `OT`, `SO`), clock presets, manual `MM:SS` entry, simulator start/stop, and capture replay controls.
@@ -227,7 +231,28 @@ Every input packet and operator tap follows a deterministic path through SLAP (`
 | SLAP -> `/ws` (On `H` Frame) | WebSocket JSON | `state_update`, `penalties` (with roster names), `shots` (if non-blank), `goal` (if score increased) | ~10 to 12 `H` updates/sec during game play |
 | Operator (`/remote`, Control Room) -> SLAP -> `/ws` | HTTP POST -> WS broadcast | `/api/goal`, `/api/state`, `/api/penalty`, `/api/bug/*`, `/api/horn`, `/api/overlay/*`, `/api/team-db/{id}/apply` | Immediate (`< 5 ms` LAN fan-out to all overlays, desktop tabs, and phones) |
 | SLAP -> CasparCG (`127.0.0.1:5250`) | TCP AMCP text commands | `CG <ch>-<layer> UPDATE 1 "<json>"` (every `H` frame); `INVOKE 1 "goal:HOME\|AWAY"` (on goal); `INVOKE 1 "show\|hide"` | Real-time on each `H` frame, goal event, or bug toggle |
-| SLAP -> Local Storage | SQLite + raw file stream | `slap.db` (`games`, `game_events`, `saved_teams`, `saved_players`) + `logs/serial_recording_*.bin` | Explicit game/team actions or continuous raw byte tap when Record is active |
+| SLAP -> Local Storage | SQLite + raw file stream | `slap.db` (`games`, `game_events`, `saved_teams`, `saved_players`, `authorized_devices`) + `logs/serial_recording_*.bin` | Explicit game/team/device actions or continuous raw byte tap when Record is active |
+
+### Live Possession and Machine Vision Auto-Attribution API
+
+Because an MP-70 scoreboard only emits team totals and never jersey numbers for goals, SLAP runs an in-memory **Possession Tracker** (`ttl_secs` default `15s`, configurable `10s`/`15s`/`25s`) fed in real time by 1-tap jersey chips on both `/` and `/remote` OR by an external computer-vision / rink-camera pipeline:
+
+```http
+POST /api/possession
+Content-Type: application/json
+X-SLAP-Token: <paired device token when calling over LAN>
+
+{
+  "team": "home",
+  "number": "19",
+  "name": "S. YZERMAN",
+  "source": "vision",
+  "confidence": 0.94
+}
+```
+
+- When the MP-70 `H` packet increments the Home or Away score while that team's last touch is still fresh (`<= ttl_secs`), SLAP automatically fires the Goal Celebration Splash with that carrier's jersey/name plus up to 2 recent different-player touches from the same team as primary/secondary assists.
+- Low-confidence `vision` updates below `min_confidence` (`0.50` default) are ignored automatically so noisy detections never overwrite a human spotter tap, and stale/cleared possession falls back cleanly to `#00` Team Goal.
 
 ### Operator WebSocket & REST Message Matrix
 

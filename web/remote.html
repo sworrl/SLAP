@@ -13,9 +13,32 @@
     <link rel="stylesheet" href="/css/remote.css">
     <script src="/js/slap-ws.js"></script>
     <script src="/js/arena-sfx.js"></script>
+    <script src="/js/issue-reporter.js"></script>
 </head>
 <body>
     <div class="r-toast" id="rToast"></div>
+
+    <!-- Phone Device ACL Lock / Pairing Gate -->
+    <div class="acl-lock-overlay" id="aclLockScreen">
+        <div class="acl-lock-card">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+                <img src="/img/SLAP_icon.webp" alt="" style="width:36px;height:36px;border-radius:9px;">
+                <div>
+                    <div style="font-size:0.95rem;font-weight:900;color:#fff;">SLAP PHONE PAIRING</div>
+                    <div style="font-size:0.74rem;color:#7dd3fc;">Authorization required before controlling scoreboard</div>
+                </div>
+            </div>
+            <div id="aclLockMsg" style="font-size:0.78rem;color:#bae6fd;line-height:1.45;margin-bottom:12px;">
+                Scan the QR code in the desktop Control Room under Phone Remote, enter the 6-digit PIN below, or ask the host to approve this device.
+            </div>
+            <label class="r-lbl">Device Name</label>
+            <input class="r-input" id="aclDeviceName" placeholder="e.g. Rinkside iPhone">
+            <label class="r-lbl mt8">6-Digit Pairing PIN</label>
+            <input class="r-input acl-pin-input" id="aclPinInput" inputmode="numeric" maxlength="6" placeholder="000000">
+            <button class="rbtn rbtn-aqua mt10" onclick="pairWithPin()">PAIR WITH PIN</button>
+            <button class="rbtn mt8" onclick="requestHostApproval()">REQUEST HOST APPROVAL</button>
+        </div>
+    </div>
 
     <div class="remote-shell">
         <!-- Hardware LCD Live Telemetry Header -->
@@ -30,6 +53,7 @@
                     <span class="led-pill info" id="rInputLed"><span class="dot"></span><span>IDLE</span></span>
                     <span class="led-pill onair" id="rBugLed"><span class="dot"></span><span>BUG ON</span></span>
                     <button class="sfx-mini" id="rSfxBtn" onclick="toggleRemoteSfx()">SFX OFF</button>
+                    <button class="sfx-mini" onclick="openSlapIssueModal('mobile_button')" title="Report Issue">BUG</button>
                 </div>
             </div>
 
@@ -62,6 +86,20 @@
 
         <!-- DECK 1: SCORE & ARENA HANDHELD REMOTE -->
         <section class="deck active" id="deck-score">
+            <!-- On-The-Fly Possession Spotter (1-Tap Auto-Attribution) -->
+            <div class="pad-card" id="rPossCard">
+                <div class="poss-head">
+                    <div class="poss-readout" id="rPossReadout">PUCK: IDLE (Goals default to Team Goal)</div>
+                    <div style="display:flex;gap:5px;flex-shrink:0;">
+                        <button class="sfx-mini active" id="rPossAutoBtn" onclick="toggleRemotePossAuto()">AUTO ON</button>
+                        <button class="sfx-mini" onclick="remotePost('/api/possession/clear', {})">CLR</button>
+                    </div>
+                </div>
+                <div class="poss-bar-track"><div class="poss-bar-fill" id="rPossBar"></div></div>
+                <div class="chip-row" id="rHomeChips"></div>
+                <div class="chip-row mt8" id="rAwayChips"></div>
+            </div>
+
             <div class="pad-card">
                 <div class="pad-title">
                     <span>Goal &amp; Scorer Pad</span>
@@ -267,6 +305,15 @@
             </div>
 
             <div class="pad-card">
+                <div class="pad-title"><span>PWA, Shake-to-Report &amp; Device Access</span><span id="rAuthBadge" style="color:#6ee7b7;font-size:0.65rem;">CHECKING</span></div>
+                <div class="rgrid2">
+                    <button class="rbtn rbtn-aqua rbtn-compact" id="pwaInstallBtn" onclick="triggerPwaInstall()">Install Phone App</button>
+                    <button class="rbtn rbtn-compact" id="shakePermBtn" onclick="enableShakeBtn()">Enable Shake Report</button>
+                </div>
+                <button class="rbtn rbtn-red rbtn-compact mt8" onclick="openSlapIssueModal('mobile_deck')">Report Issue + Auto Screenshot</button>
+            </div>
+
+            <div class="pad-card">
                 <div class="pad-title"><span>LAN Pairing &amp; Control Room</span></div>
                 <div id="rLanUrlBox" style="font-size:0.78rem;color:#7dd3fc;word-break:break-all;margin-bottom:9px;">Detecting LAN IP...</div>
                 <button class="rbtn rbtn-aqua rbtn-compact" onclick="openDesktopView()">Open Full Desktop Control Room</button>
@@ -315,11 +362,99 @@
                     body: JSON.stringify(body)
                 });
                 const data = await res.json().catch(() => ({}));
+                if (res.status === 403 && data.acl_required) {
+                    showAclLock(data.error || "Device not authorized or was revoked by host.");
+                    return null;
+                }
                 if (!res.ok) showToast(data.error || `Error ${res.status}`, true);
                 return data;
             } catch (e) {
                 showToast("Network error: " + e.message, true);
                 return null;
+            }
+        }
+
+        function defaultPhoneName() {
+            const ua = navigator.userAgent || "";
+            if (/iPhone/i.test(ua)) return "iPhone Remote";
+            if (/iPad/i.test(ua)) return "iPad Remote";
+            if (/Android/i.test(ua)) return "Android Remote";
+            return "Phone Remote";
+        }
+
+        function showAclLock(msg) {
+            const el = document.getElementById("aclLockScreen");
+            el.classList.add("open");
+            if (msg) document.getElementById("aclLockMsg").textContent = msg;
+            const inp = document.getElementById("aclDeviceName");
+            if (inp && !inp.value) inp.value = defaultPhoneName();
+        }
+
+        async function checkAclStatus() {
+            const st = await fetch("/api/acl/status").then(r => r.json()).catch(() => null);
+            if (!st) return false;
+            const badge = document.getElementById("rAuthBadge");
+            if (st.authorized) {
+                document.getElementById("aclLockScreen").classList.remove("open");
+                if (badge) {
+                    badge.textContent = st.is_localhost ? "LOCALHOST" : `PAIRED: ${st.device_name || "Phone"}`;
+                    badge.style.color = "#6ee7b7";
+                }
+                return true;
+            }
+            if (badge) {
+                badge.textContent = (st.device_status || "unauthenticated").toUpperCase();
+                badge.style.color = "#fde047";
+            }
+            if (st.device_status === "pending") {
+                showAclLock(`Waiting for host approval on desktop for "${st.device_name || "this phone"}"...`);
+            } else if (st.device_status === "revoked") {
+                showAclLock("This device was revoked by the host. Enter new PIN or request approval.");
+            } else {
+                showAclLock();
+            }
+            return false;
+        }
+
+        async function pairWithPin(secretOverride) {
+            const code = (secretOverride || document.getElementById("aclPinInput").value || "").trim();
+            const device_name = (document.getElementById("aclDeviceName").value || defaultPhoneName()).trim();
+            if (!code) return showToast("Enter 6-digit pairing PIN", true);
+            const res = await fetch("/api/acl/pair", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code, device_name })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.authorized) {
+                showToast("Phone paired cleanly");
+                await checkAclStatus();
+            } else {
+                showAclLock(data.error || "Invalid or expired pairing code.");
+            }
+        }
+
+        async function requestHostApproval() {
+            const device_name = (document.getElementById("aclDeviceName").value || defaultPhoneName()).trim();
+            const res = await fetch("/api/acl/request", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ device_name })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok) {
+                showAclLock(`Approval request sent as "${device_name}". Tap Approve on the host computer under Phone Remote.`);
+            }
+        }
+
+        async function enableShakeBtn() {
+            const ok = await window.requestShakePermission();
+            const btn = document.getElementById("shakePermBtn");
+            if (ok) {
+                btn.textContent = "Shake Report: ON";
+                showToast("Shake phone anytime to report an issue");
+            } else {
+                showToast("Motion permission denied; use BUG button", true);
             }
         }
 
@@ -543,7 +678,62 @@
             };
             fill("rHomeScorer", latestRoster.home?.players || []);
             fill("rAwayScorer", latestRoster.away?.players || []);
+            renderRemotePossChips();
         }
+
+        let possSnap = { enabled: true, ttl_secs: 15, is_fresh: false, remaining_secs: 0, current: null, assists_preview: [] };
+        let possReceivedAt = Date.now();
+        function renderRemotePossChips() {
+            const cur = possSnap.is_fresh ? possSnap.current : null;
+            const build = (side, elId) => {
+                const list = (side === "away" ? latestRoster.away?.players : latestRoster.home?.players) || [];
+                document.getElementById(elId).innerHTML = list.map(p => {
+                    const active = cur && cur.team === side && cur.number === p.number ? " active" : "";
+                    return `<button class="j-chip ${side}${active}" onclick="tapRemotePoss('${side}','${p.number}')"><span>#${p.number}</span><small>${(p.name || "").split(" ").pop()}</small></button>`;
+                }).join("");
+            };
+            build("home", "rHomeChips");
+            build("away", "rAwayChips");
+        }
+        function applyPossessionUpdate(p) {
+            if (!p) return;
+            possSnap = p;
+            possReceivedAt = Date.now();
+            const btn = document.getElementById("rPossAutoBtn");
+            if (btn) {
+                btn.textContent = p.enabled ? "AUTO ON" : "AUTO OFF";
+                btn.className = "sfx-mini" + (p.enabled ? " active" : "");
+            }
+            refreshRemotePossBar();
+            renderRemotePossChips();
+        }
+        function refreshRemotePossBar() {
+            const rd = document.getElementById("rPossReadout");
+            const bar = document.getElementById("rPossBar");
+            if (!rd || !bar) return;
+            const elapsed = (Date.now() - possReceivedAt) / 1000;
+            const rem = Math.max(0, (possSnap.remaining_secs || 0) - elapsed);
+            const ttl = possSnap.ttl_secs || 15;
+            const active = possSnap.enabled && possSnap.is_fresh && possSnap.current && rem > 0;
+            if (active) {
+                const c = possSnap.current;
+                const ast = (possSnap.assists_preview || []).length ? ` (A: ${possSnap.assists_preview.join(", ")})` : "";
+                rd.textContent = `PUCK: #${c.number} ${c.name || ""} [${c.team.toUpperCase()}] ${rem.toFixed(0)}s${ast}`;
+                rd.style.color = "#fde047";
+                bar.style.width = `${Math.min(100, (rem / ttl) * 100)}%`;
+            } else {
+                rd.textContent = possSnap.enabled ? "PUCK: IDLE (MP-70 goals default to Team Goal)" : "AUTO-CALL OFF";
+                rd.style.color = "#93c5fd";
+                bar.style.width = "0%";
+            }
+        }
+        function tapRemotePoss(team, number) {
+            remotePost("/api/possession", { team, number, source: "phone" });
+        }
+        function toggleRemotePossAuto() {
+            remotePost("/api/possession/config", { enabled: !possSnap.enabled });
+        }
+        setInterval(refreshRemotePossBar, 400);
 
         async function loadRemoteTeamsDb() {
             const res = await fetch("/api/team-db");
@@ -590,9 +780,11 @@
             el.className = "led-pill";
             el.querySelector("span:last-child").textContent = "OFFLINE";
         });
-        ws.on("state_update", applyStateUpdate);
-        ws.on("teams_update", applyTeamsUpdate);
+        ws.on("state_update", s => { window.latestState = s; applyStateUpdate(s); });
+        ws.on("teams_update", t => { window.latestTeams = t; applyTeamsUpdate(t); });
         ws.on("roster_update", applyRosterUpdate);
+        ws.on("possession_update", applyPossessionUpdate);
+        ws.on("acl_update", () => { checkAclStatus(); });
         ws.on("goal", () => {
             document.body.classList.remove("goal-flash");
             void document.body.offsetWidth;
@@ -602,16 +794,26 @@
         });
 
         (async function bootRemote() {
-            const [st, tm, ros, rep, net] = await Promise.all([
+            const params = new URLSearchParams(window.location.search);
+            const pairTok = params.get("pair");
+            if (pairTok) {
+                await pairWithPin(pairTok);
+                history.replaceState(null, "", "/remote");
+            } else {
+                await checkAclStatus();
+            }
+            const [st, tm, ros, rep, net, poss] = await Promise.all([
                 fetch("/api/state").then(r => r.json()).catch(() => null),
                 fetch("/api/teams").then(r => r.json()).catch(() => null),
                 fetch("/api/roster").then(r => r.json()).catch(() => null),
                 fetch("/api/serial/replays").then(r => r.json()).catch(() => null),
-                fetch("/api/system/network").then(r => r.json()).catch(() => null)
+                fetch("/api/system/network").then(r => r.json()).catch(() => null),
+                fetch("/api/possession").then(r => r.json()).catch(() => null)
             ]);
-            if (st) applyStateUpdate(st);
-            if (tm) applyTeamsUpdate(tm);
+            if (st) { window.latestState = st; applyStateUpdate(st); }
+            if (tm) { window.latestTeams = tm; applyTeamsUpdate(tm); }
             if (ros) applyRosterUpdate(ros);
+            if (poss) applyPossessionUpdate(poss);
             if (rep && rep.files) {
                 document.getElementById("rReplaySelect").innerHTML = rep.files.map(f =>
                     `<option value="${f.path}">${f.name}</option>`

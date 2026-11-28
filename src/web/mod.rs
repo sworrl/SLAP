@@ -2,9 +2,10 @@ use axum::{
     body::Body,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Multipart, Path as AxumPath, Query, State,
+        ConnectInfo, Extension, Multipart, Path as AxumPath, Query, Request, State,
     },
-    http::{header, Response, StatusCode},
+    http::{header, HeaderMap, Method, Response, StatusCode},
+    middleware::{self, Next},
     response::{Html, IntoResponse, Json},
     routing::{delete, get, post},
     Router,
@@ -13,10 +14,15 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 
+use crate::acl::{
+    current_pairing_info, generate_token_hex, is_loopback_ip, rotate_pairing_code, sha256_hex,
+    verify_pairing_secret, verify_request_control_auth,
+};
 use crate::config::TeamConfig;
 use crate::core::app_state::{save_roster_to_disk, AppState};
 use crate::core::state::{RosterPlayer, WsEvent};
@@ -31,6 +37,10 @@ use crate::serial::{
     start_serial_reader, start_simulator, stop_recording, stop_replay, stop_serial_reader,
     stop_simulator,
 };
+use crate::setup::{
+    detect_all_components, detect_lan_ipv4, get_install_status, submit_issue_report,
+    trigger_install_action, IssueReportRequest,
+};
 
 pub fn build_router(app: Arc<AppState>) -> Router {
     Router::new()
@@ -38,6 +48,7 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/remote", get(serve_remote_page))
         .route("/m", get(serve_remote_page))
         .route("/manifest.json", get(serve_manifest))
+        .route("/sw.js", get(serve_service_worker))
         .route("/docs", get(serve_docs_page))
         .route("/scorebug", get(serve_scorebug))
         .route("/overlay", get(serve_scorebug))
@@ -46,6 +57,9 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         // State & Game Controls
         .route("/api/state", get(get_state).post(update_state))
         .route("/api/goal", post(trigger_goal))
+        .route("/api/possession", get(api_get_possession).post(api_set_possession))
+        .route("/api/possession/clear", post(api_clear_possession))
+        .route("/api/possession/config", post(api_config_possession))
         .route("/api/penalty", post(add_penalty))
         .route("/api/penalty/clear", post(clear_penalties))
         .route("/api/bug/show", post(show_bug))
@@ -122,6 +136,18 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/api/system/status", get(api_system_status))
         .route("/api/system/network", get(api_system_network))
         .route("/api/system/qr.svg", get(api_system_qr_svg))
+        .route("/api/system/components", get(api_system_components))
+        .route("/api/system/install", post(api_system_install))
+        .route("/api/system/install/status", get(api_system_install_status))
+        .route("/api/system/report-issue", post(api_report_issue))
+        .route("/api/acl/status", get(api_acl_status))
+        .route("/api/acl/pair", post(api_acl_pair))
+        .route("/api/acl/request", post(api_acl_request))
+        .route("/api/acl/devices", get(api_acl_list_devices))
+        .route("/api/acl/rotate", post(api_acl_rotate))
+        .route("/api/acl/approve/{id}", post(api_acl_approve))
+        .route("/api/acl/revoke/{id}", post(api_acl_revoke))
+        .route("/api/acl/revoke-all", post(api_acl_revoke_all))
         .route("/api/docs", get(api_list_docs))
         // Games & Stats DB
         .route("/api/games", get(api_list_games).post(api_create_game))
@@ -138,8 +164,68 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/css/{*path}", get(serve_css_asset))
         .route("/js/{*path}", get(serve_js_asset))
         .route("/docs/file/{*path}", get(serve_doc_file))
+        .layer(middleware::from_fn_with_state(app.clone(), acl_guard_middleware))
         .layer(CorsLayer::permissive())
         .with_state(app)
+}
+
+#[derive(Clone, Copy)]
+struct PeerIp(Option<IpAddr>);
+
+async fn acl_guard_middleware(
+    State(app): State<Arc<AppState>>,
+    mut req: Request,
+    next: Next,
+) -> Response<Body> {
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let peer_ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ci| ci.0.ip());
+    req.extensions_mut().insert(PeerIp(peer_ip));
+
+    let is_acl_admin_path = path == "/api/acl/devices"
+        || path == "/api/acl/rotate"
+        || path.starts_with("/api/acl/approve/")
+        || path.starts_with("/api/acl/revoke/")
+        || path == "/api/acl/revoke-all";
+
+    if is_acl_admin_path {
+        if !is_loopback_ip(peer_ip) {
+            return Response::builder()
+                .status(StatusCode::FORBIDDEN)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"error":"Host localhost access required for ACL administration.","acl_required":true}"#,
+                ))
+                .unwrap();
+        }
+        return next.run(req).await;
+    }
+
+    if method == Method::GET || method == Method::HEAD || method == Method::OPTIONS {
+        return next.run(req).await;
+    }
+
+    if path == "/api/acl/pair" || path == "/api/acl/request" {
+        return next.run(req).await;
+    }
+
+    if path.starts_with("/api/") {
+        let auth = verify_request_control_auth(&app, peer_ip, req.headers());
+        if !auth.is_authorized() {
+            return Response::builder()
+                .status(StatusCode::FORBIDDEN)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"error":"Device not authorized. Scan QR code, enter pairing PIN, or request host approval.","acl_required":true}"#,
+                ))
+                .unwrap();
+        }
+    }
+
+    next.run(req).await
 }
 
 fn serve_embedded_or_disk(root_dir: &Path, rel_path: &str) -> Response<Body> {
@@ -236,6 +322,22 @@ async fn serve_manifest(State(app): State<Arc<AppState>>) -> Response<Body> {
     }
 }
 
+async fn serve_service_worker(State(app): State<Arc<AppState>>) -> Response<Body> {
+    match read_web_asset(&app.root_dir, "sw.js") {
+        Some((bytes, _)) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/javascript; charset=utf-8")
+            .header("Service-Worker-Allowed", "/")
+            .header(header::CACHE_CONTROL, "no-cache")
+            .body(Body::from(bytes))
+            .unwrap(),
+        None => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::from("Missing sw.js"))
+            .unwrap(),
+    }
+}
+
 async fn serve_overlay(
     State(app): State<Arc<AppState>>,
     AxumPath(name): AxumPath<String>,
@@ -252,11 +354,21 @@ async fn serve_overlay(
 
 // ============ WebSocket ============
 
-async fn ws_handler(ws: WebSocketUpgrade, State(app): State<Arc<AppState>>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(socket, app))
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    Extension(PeerIp(peer_ip)): Extension<PeerIp>,
+    headers: HeaderMap,
+    State(app): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_socket(socket, app, peer_ip, headers))
 }
 
-async fn handle_socket(socket: WebSocket, app: Arc<AppState>) {
+async fn handle_socket(
+    socket: WebSocket,
+    app: Arc<AppState>,
+    peer_ip: Option<IpAddr>,
+    headers: HeaderMap,
+) {
     let (mut sender, mut receiver) = socket.split();
     let mut rx = app.ws_tx.subscribe();
 
@@ -266,10 +378,12 @@ async fn handle_socket(socket: WebSocket, app: Arc<AppState>) {
         let cfg = app.config.read().unwrap();
         let teams = json!({ "home": cfg.home_team, "away": cfg.away_team });
         let roster = app.roster.read().unwrap().clone();
+        let poss = app.possession.lock().unwrap().snapshot();
         vec![
             WsEvent::new("state_update", snap),
             WsEvent::new("teams_update", teams),
             WsEvent::new("roster_update", roster),
+            WsEvent::new("possession_update", poss),
         ]
     };
 
@@ -298,8 +412,14 @@ async fn handle_socket(socket: WebSocket, app: Arc<AppState>) {
                 if let Ok(val) = serde_json::from_str::<Value>(&txt) {
                     let ev = val.get("event").and_then(|v| v.as_str()).unwrap_or("");
                     let data = val.get("data").cloned().unwrap_or(Value::Null);
+                    if ev == "request_state" {
+                        app_in.broadcast_state();
+                        continue;
+                    }
+                    if !verify_request_control_auth(&app_in, peer_ip, &headers).is_authorized() {
+                        continue;
+                    }
                     match ev {
-                        "request_state" => app_in.broadcast_state(),
                         "update_score" => {
                             let mut sys = app_in.system.write().unwrap();
                             if let Some(h) = data.get("home").and_then(|v| v.as_u64()) {
@@ -1430,23 +1550,11 @@ struct QrQuery {
     target: Option<String>,
 }
 
-fn detect_lan_ipv4() -> Option<String> {
-    for probe in ["8.8.8.8:80", "192.168.1.1:80", "10.0.0.1:80"] {
-        if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
-            if sock.connect(probe).is_ok() {
-                if let Ok(std::net::SocketAddr::V4(v4)) = sock.local_addr() {
-                    let ip = *v4.ip();
-                    if !ip.is_loopback() && !ip.is_unspecified() {
-                        return Some(ip.to_string());
-                    }
-                }
-            }
-        }
-    }
-    None
-}
-
-async fn api_system_network(State(app): State<Arc<AppState>>) -> Json<Value> {
+async fn api_system_network(
+    Extension(PeerIp(peer_ip)): Extension<PeerIp>,
+    State(app): State<Arc<AppState>>,
+) -> Json<Value> {
+    let local_host = is_loopback_ip(peer_ip);
     let cfg = app.config.read().unwrap().clone();
     let detected = detect_lan_ipv4();
     let has_lan_ip = detected.is_some();
@@ -1454,23 +1562,48 @@ async fn api_system_network(State(app): State<Arc<AppState>>) -> Json<Value> {
     let port = cfg.web.port;
     let remote_url = format!("http://{}:{}/remote", lan_ip, port);
     let desktop_url = format!("http://{}:{}/?desktop=1", lan_ip, port);
-    Json(json!({
-        "status": "ok",
-        "lan_ip": lan_ip,
-        "has_lan_ip": has_lan_ip,
-        "port": port,
-        "bind_host": cfg.web.host,
-        "remote_url": remote_url,
-        "desktop_url": desktop_url,
-        "qr_svg_url": "/api/system/qr.svg"
-    }))
+    if local_host {
+        let pairing = current_pairing_info();
+        let pair_remote_url = format!("{}?pair={}", remote_url, pairing.qr_token);
+        Json(json!({
+            "status": "ok",
+            "lan_ip": lan_ip,
+            "has_lan_ip": has_lan_ip,
+            "port": port,
+            "bind_host": cfg.web.host,
+            "remote_url": remote_url,
+            "pair_remote_url": pair_remote_url,
+            "desktop_url": desktop_url,
+            "pairing_pin": pairing.pin,
+            "pairing_expires_in": pairing.expires_in_secs,
+            "qr_svg_url": "/api/system/qr.svg"
+        }))
+    } else {
+        Json(json!({
+            "status": "ok",
+            "lan_ip": lan_ip,
+            "has_lan_ip": has_lan_ip,
+            "port": port,
+            "bind_host": cfg.web.host,
+            "remote_url": remote_url,
+            "desktop_url": desktop_url,
+            "qr_svg_url": "/api/system/qr.svg"
+        }))
+    }
 }
 
-async fn api_system_qr_svg(State(app): State<Arc<AppState>>, Query(q): Query<QrQuery>) -> Response<Body> {
+async fn api_system_qr_svg(
+    Extension(PeerIp(peer_ip)): Extension<PeerIp>,
+    State(app): State<Arc<AppState>>,
+    Query(q): Query<QrQuery>,
+) -> Response<Body> {
     let cfg = app.config.read().unwrap().clone();
     let ip = detect_lan_ipv4().unwrap_or_else(|| "127.0.0.1".to_string());
     let url = if q.target.as_deref() == Some("desktop") {
         format!("http://{}:{}/?desktop=1", ip, cfg.web.port)
+    } else if is_loopback_ip(peer_ip) {
+        let pairing = current_pairing_info();
+        format!("http://{}:{}/remote?pair={}", ip, cfg.web.port, pairing.qr_token)
     } else {
         format!("http://{}:{}/remote", ip, cfg.web.port)
     };
@@ -1504,6 +1637,321 @@ async fn api_system_qr_svg(State(app): State<Arc<AppState>>, Query(q): Query<QrQ
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::from(svg))
         .unwrap()
+}
+
+async fn api_system_components(State(app): State<Arc<AppState>>) -> Json<Value> {
+    Json(detect_all_components(&app))
+}
+
+#[derive(Deserialize)]
+struct InstallReq {
+    action: String,
+}
+
+async fn api_system_install(
+    State(app): State<Arc<AppState>>,
+    Json(req): Json<InstallReq>,
+) -> impl IntoResponse {
+    match trigger_install_action(app, &req.action) {
+        Ok(st) => Json(json!({ "status": "ok", "task": st })).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn api_system_install_status() -> Json<Value> {
+    Json(json!({ "status": "ok", "task": get_install_status() }))
+}
+
+async fn api_report_issue(
+    State(app): State<Arc<AppState>>,
+    Json(req): Json<IssueReportRequest>,
+) -> impl IntoResponse {
+    match submit_issue_report(&app, req) {
+        Ok(val) => Json(val).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+// ============ Phone Remote Device ACL ============
+
+async fn api_acl_status(
+    Extension(PeerIp(peer_ip)): Extension<PeerIp>,
+    headers: HeaderMap,
+    State(app): State<Arc<AppState>>,
+) -> Json<Value> {
+    let auth = verify_request_control_auth(&app, peer_ip, &headers);
+    Json(json!({
+        "status": "ok",
+        "authorized": auth.is_authorized(),
+        "is_localhost": auth.is_localhost(),
+        "device_status": auth.status_str(),
+        "device_name": auth.device_name()
+    }))
+}
+
+#[derive(Deserialize)]
+struct PairReq {
+    code: String,
+    #[serde(default)]
+    device_name: String,
+}
+
+async fn api_acl_pair(
+    Extension(PeerIp(peer_ip)): Extension<PeerIp>,
+    headers: HeaderMap,
+    State(app): State<Arc<AppState>>,
+    Json(req): Json<PairReq>,
+) -> Response<Body> {
+    if !verify_pairing_secret(&req.code) {
+        return Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"Invalid or expired pairing PIN / QR code."}"#))
+            .unwrap();
+    }
+    let ip_str = peer_ip
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .chars()
+        .take(180)
+        .collect::<String>();
+    let name = if req.device_name.trim().is_empty() {
+        format!("Phone ({})", ip_str)
+    } else {
+        req.device_name.trim().chars().take(64).collect()
+    };
+    let token = generate_token_hex();
+    let hash = sha256_hex(token.as_bytes());
+    let dev_id = match app.db.lock().unwrap().insert_device(&name, &hash, "approved", &ip_str, &ua) {
+        Ok(id) => id,
+        Err(e) => {
+            return Response::builder()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "error": e }).to_string()))
+                .unwrap();
+        }
+    };
+    app.emit("acl_update", json!({ "event": "paired", "device_id": dev_id }));
+    let cookie = format!("slap_device_token={}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000", token);
+    let body = json!({
+        "status": "ok",
+        "authorized": true,
+        "device_id": dev_id,
+        "device_name": name
+    })
+    .to_string();
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::SET_COOKIE, cookie)
+        .body(Body::from(body))
+        .unwrap()
+}
+
+#[derive(Deserialize)]
+struct AccessRequestBody {
+    #[serde(default)]
+    device_name: String,
+}
+
+async fn api_acl_request(
+    Extension(PeerIp(peer_ip)): Extension<PeerIp>,
+    headers: HeaderMap,
+    State(app): State<Arc<AppState>>,
+    Json(req): Json<AccessRequestBody>,
+) -> Response<Body> {
+    let ip_str = peer_ip
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .chars()
+        .take(180)
+        .collect::<String>();
+    let name = if req.device_name.trim().is_empty() {
+        format!("Phone ({})", ip_str)
+    } else {
+        req.device_name.trim().chars().take(64).collect()
+    };
+    let token = generate_token_hex();
+    let hash = sha256_hex(token.as_bytes());
+    let dev_id = match app.db.lock().unwrap().insert_device(&name, &hash, "pending", &ip_str, &ua) {
+        Ok(id) => id,
+        Err(e) => {
+            return Response::builder()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "error": e }).to_string()))
+                .unwrap();
+        }
+    };
+    app.emit("acl_update", json!({ "event": "requested", "device_id": dev_id, "device_name": name }));
+    let cookie = format!("slap_device_token={}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000", token);
+    let body = json!({
+        "status": "ok",
+        "authorized": false,
+        "device_status": "pending",
+        "device_id": dev_id,
+        "device_name": name
+    })
+    .to_string();
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::SET_COOKIE, cookie)
+        .body(Body::from(body))
+        .unwrap()
+}
+
+async fn api_acl_list_devices(State(app): State<Arc<AppState>>) -> impl IntoResponse {
+    let pairing = current_pairing_info();
+    let cfg = app.config.read().unwrap().clone();
+    let ip = detect_lan_ipv4().unwrap_or_else(|| "127.0.0.1".to_string());
+    let pair_url = format!("http://{}:{}/remote?pair={}", ip, cfg.web.port, pairing.qr_token);
+    match app.db.lock().unwrap().list_devices() {
+        Ok(devices) => Json(json!({
+            "status": "ok",
+            "pairing": pairing,
+            "pair_remote_url": pair_url,
+            "devices": devices
+        }))
+        .into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn api_acl_rotate(State(app): State<Arc<AppState>>) -> Json<Value> {
+    let pairing = rotate_pairing_code();
+    app.emit("acl_update", json!({ "event": "rotated" }));
+    Json(json!({ "status": "ok", "pairing": pairing }))
+}
+
+async fn api_acl_approve(
+    State(app): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<i64>,
+) -> impl IntoResponse {
+    match app.db.lock().unwrap().set_device_status(id, "approved") {
+        Ok(true) => {
+            app.emit("acl_update", json!({ "event": "approved", "device_id": id }));
+            Json(json!({ "status": "ok", "device_id": id })).into_response()
+        }
+        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({ "error": "Device not found" }))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn api_acl_revoke(
+    State(app): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<i64>,
+) -> impl IntoResponse {
+    match app.db.lock().unwrap().set_device_status(id, "revoked") {
+        Ok(true) => {
+            app.emit("acl_update", json!({ "event": "revoked", "device_id": id }));
+            Json(json!({ "status": "ok", "device_id": id })).into_response()
+        }
+        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({ "error": "Device not found" }))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn api_acl_revoke_all(State(app): State<Arc<AppState>>) -> impl IntoResponse {
+    match app.db.lock().unwrap().revoke_all_devices() {
+        Ok(n) => {
+            app.emit("acl_update", json!({ "event": "revoked_all", "count": n }));
+            Json(json!({ "status": "ok", "revoked": n })).into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+// ============ Live Puck Possession & Auto-Goal Attribution ============
+
+#[derive(Deserialize)]
+struct PossessionSetReq {
+    team: String,
+    number: String,
+    name: Option<String>,
+    source: Option<String>,
+    confidence: Option<f32>,
+    ttl_secs: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct PossessionConfigReq {
+    enabled: Option<bool>,
+    ttl_secs: Option<u64>,
+    min_confidence: Option<f32>,
+}
+
+async fn api_get_possession(State(app): State<Arc<AppState>>) -> Json<Value> {
+    let snap = app.possession.lock().unwrap().snapshot();
+    Json(snap)
+}
+
+async fn api_set_possession(
+    State(app): State<Arc<AppState>>,
+    Json(req): Json<PossessionSetReq>,
+) -> impl IntoResponse {
+    let team_lc = req.team.trim().to_ascii_lowercase();
+    if team_lc != "home" && team_lc != "away" {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "team must be home or away" }))).into_response();
+    }
+    let resolved_name = req
+        .name
+        .as_deref()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| app.lookup_player_name(&team_lc, req.number.trim()))
+        .unwrap_or_default();
+    let src = req.source.as_deref().unwrap_or("manual");
+    let conf = req.confidence.unwrap_or(1.0);
+
+    let accepted = {
+        let mut p = app.possession.lock().unwrap();
+        p.set_touch(&team_lc, &req.number, &resolved_name, src, conf, req.ttl_secs)
+    };
+    let snap = app.possession.lock().unwrap().snapshot();
+    if accepted {
+        app.emit("possession_update", snap.clone());
+    }
+    Json(json!({ "status": "ok", "accepted": accepted, "possession": snap })).into_response()
+}
+
+async fn api_clear_possession(State(app): State<Arc<AppState>>) -> Json<Value> {
+    {
+        app.possession.lock().unwrap().clear();
+    }
+    let snap = app.possession.lock().unwrap().snapshot();
+    app.emit("possession_update", snap.clone());
+    Json(json!({ "status": "ok", "possession": snap }))
+}
+
+async fn api_config_possession(
+    State(app): State<Arc<AppState>>,
+    Json(req): Json<PossessionConfigReq>,
+) -> Json<Value> {
+    {
+        let mut p = app.possession.lock().unwrap();
+        if let Some(en) = req.enabled {
+            p.enabled = en;
+        }
+        if let Some(t) = req.ttl_secs {
+            p.ttl_secs = t.clamp(3, 120);
+        }
+        if let Some(mc) = req.min_confidence {
+            p.min_confidence = mc.clamp(0.0, 1.0);
+        }
+    }
+    let snap = app.possession.lock().unwrap().snapshot();
+    app.emit("possession_update", snap.clone());
+    Json(json!({ "status": "ok", "possession": snap }))
 }
 
 async fn api_list_docs(State(app): State<Arc<AppState>>) -> Json<Value> {

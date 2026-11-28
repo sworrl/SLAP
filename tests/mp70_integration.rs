@@ -228,7 +228,16 @@ async fn test_http_router_smoke() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
 
-    for uri in ["/remote", "/m", "/manifest.json", "/css/remote.css"] {
+    for uri in [
+        "/remote",
+        "/m",
+        "/manifest.json",
+        "/sw.js",
+        "/css/remote.css",
+        "/js/issue-reporter.js",
+        "/api/system/components",
+        "/api/system/install/status",
+    ] {
         let r = router
             .clone()
             .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
@@ -384,17 +393,21 @@ async fn test_standalone_embedded_assets_without_repo_files() {
         "/remote",
         "/m",
         "/manifest.json",
+        "/sw.js",
         "/scorebug",
         "/playtest",
         "/css/aero-theme.css",
         "/css/remote.css",
         "/css/overlays.css",
         "/js/slap-ws.js",
+        "/js/issue-reporter.js",
         "/logos/home.svg",
         "/api/playtests",
         "/api/serial/replays",
         "/api/system/network",
         "/api/system/qr.svg",
+        "/api/system/components",
+        "/api/system/install/status",
         "/api/docs",
         "/docs/file/PROTOCOL_NOTES.md",
     ] {
@@ -432,4 +445,351 @@ fn test_cross_platform_default_serial_and_embedded_fixture() {
     }
     let bytes = slap::embedded::get_embedded_fixture_bytes("mp70_57byte_live.log");
     assert!(bytes.is_some(), "embedded fixture mp70_57byte_live.log must exist");
+}
+
+#[tokio::test]
+async fn test_component_detection_install_and_issue_dry_run() {
+    let dir = tempdir().unwrap();
+    let db = Database::open(Some(&dir.path().join("comp_test.db"))).unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app = AppState::new(Config::default(), db, root);
+    let router = build_router(app);
+
+    let comp_res = router
+        .clone()
+        .oneshot(Request::builder().uri("/api/system/components").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(comp_res.status(), StatusCode::OK);
+    let comp_json: Value =
+        serde_json::from_slice(&comp_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let ids: Vec<&str> = comp_json["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    for expected in [
+        "usb_serial",
+        "obs_studio",
+        "obs_scene",
+        "desktop_shortcuts",
+        "lan_remote",
+        "app_browser",
+        "sqlite_db",
+        "casparcg",
+    ] {
+        assert!(ids.contains(&expected), "missing component {}", expected);
+    }
+
+    let bad_inst = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/system/install")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"action":"not_a_real_action"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_inst.status(), StatusCode::BAD_REQUEST);
+
+    // 1x1 transparent PNG base64
+    let tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    let rep_res = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/system/report-issue")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "title": "Test automated diagnostic report",
+                        "description": "Integration check",
+                        "trigger": "test",
+                        "screenshot_data_url": tiny_png,
+                        "dry_run": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rep_res.status(), StatusCode::OK);
+    let rep_json: Value =
+        serde_json::from_slice(&rep_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(rep_json["screenshot_saved"], true);
+    assert!(rep_json["prefill_url"]
+        .as_str()
+        .unwrap_or("")
+        .contains("github.com/sworrl/SLAP/issues/new"));
+    assert!(rep_json["report_markdown"]
+        .as_str()
+        .unwrap_or("")
+        .contains("Detected Components"));
+}
+
+#[tokio::test]
+async fn test_device_acl_lan_enforcement() {
+    use axum::extract::ConnectInfo;
+    use std::net::SocketAddr;
+
+    let dir = tempdir().unwrap();
+    let db = Database::open(Some(&dir.path().join("acl_test.db"))).unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app = AppState::new(Config::default(), db, root);
+    let router = build_router(app);
+
+    let lan_addr: SocketAddr = "192.168.1.99:54321".parse().unwrap();
+
+    // 1. Unauthenticated LAN POST /api/goal must be blocked (403)
+    let unauth = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/goal")
+                .header("content-type", "application/json")
+                .extension(ConnectInfo(lan_addr))
+                .body(Body::from(r#"{"side":"HOME"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::FORBIDDEN);
+
+    // 2. Unauthenticated LAN cannot read localhost-only /api/acl/devices
+    let lan_devs = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/acl/devices")
+                .extension(ConnectInfo(lan_addr))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(lan_devs.status(), StatusCode::FORBIDDEN);
+
+    // 3. Wrong PIN fails
+    let bad_pin = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/acl/pair")
+                .header("content-type", "application/json")
+                .extension(ConnectInfo(lan_addr))
+                .body(Body::from(r#"{"code":"000000","device_name":"Rogue Phone"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_pin.status(), StatusCode::FORBIDDEN);
+
+    // 4. Localhost reads real 6-digit PIN
+    let host_devs = router
+        .clone()
+        .oneshot(Request::builder().uri("/api/acl/devices").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(host_devs.status(), StatusCode::OK);
+    let dev_json: Value =
+        serde_json::from_slice(&host_devs.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let pin = dev_json["pairing"]["pin"].as_str().unwrap().to_string();
+
+    // 5. LAN phone pairs using real PIN -> receives Set-Cookie slap_device_token
+    let pair_res = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/acl/pair")
+                .header("content-type", "application/json")
+                .extension(ConnectInfo(lan_addr))
+                .body(Body::from(
+                    serde_json::json!({ "code": pin, "device_name": "Justin iPhone" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pair_res.status(), StatusCode::OK);
+    let set_cookie = pair_res
+        .headers()
+        .get("set-cookie")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let cookie_kv = set_cookie.split(';').next().unwrap().to_string();
+    let pair_json: Value =
+        serde_json::from_slice(&pair_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let dev_id = pair_json["device_id"].as_i64().unwrap();
+
+    // 6. Paired LAN phone CAN control /api/goal
+    let ok_goal = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/goal")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_kv)
+                .extension(ConnectInfo(lan_addr))
+                .body(Body::from(r#"{"side":"HOME"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_goal.status(), StatusCode::OK);
+
+    // 7. Paired LAN phone CANNOT call localhost-only admin actions
+    let lan_revoke = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/acl/revoke-all")
+                .header("cookie", &cookie_kv)
+                .extension(ConnectInfo(lan_addr))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(lan_revoke.status(), StatusCode::FORBIDDEN);
+
+    // 8. Localhost revokes that phone
+    let host_rev = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/acl/revoke/{}", dev_id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(host_rev.status(), StatusCode::OK);
+
+    // 9. Revoked phone cookie is immediately blocked (403)
+    let revoked_goal = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/goal")
+                .header("content-type", "application/json")
+                .header("cookie", &cookie_kv)
+                .extension(ConnectInfo(lan_addr))
+                .body(Body::from(r#"{"side":"HOME"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(revoked_goal.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn test_possession_auto_goal_attribution_and_assist_chain() {
+    use slap::core::app_state::apply_mp70_packet;
+    use slap::core::state::RosterPlayer;
+    use slap::serial::build_mp70_h_57_packet;
+
+    let dir = tempdir().unwrap();
+    let db = Database::open(Some(&dir.path().join("poss_test.db"))).unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app = AppState::new(Config::default(), db, root);
+    {
+        let mut r = app.roster.write().unwrap();
+        r.home.players = vec![
+            RosterPlayer { number: "24".into(), name: "PROBERT".into(), position: "F".into(), goals: 0, assists: 0 },
+            RosterPlayer { number: "19".into(), name: "YZERMAN".into(), position: "C".into(), goals: 0, assists: 0 },
+        ];
+    }
+    let router = build_router(app.clone());
+    let mut rx = app.ws_tx.subscribe();
+
+    // 1. Primary pass #24, then puck carrier #19 from Vision API (0.92 confidence)
+    let res1 = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/possession")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"team":"home","number":"24","source":"manual"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res1.status(), StatusCode::OK);
+
+    let res2 = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/possession")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"team":"home","number":"19","source":"vision","confidence":0.92}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res2.status(), StatusCode::OK);
+
+    // Low-confidence noise update should be rejected cleanly without overwriting #19
+    let noise = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/possession")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"team":"away","number":"99","source":"vision","confidence":0.20}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let nj: Value = serde_json::from_slice(&noise.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(nj["accepted"], false);
+    assert_eq!(nj["possession"]["current"]["number"], "19");
+
+    // 2. Feed baseline 0-0 MP-70 packet, then 1-0 HOME packet -> must auto-attribute #19 YZERMAN + #24 PROBERT assist!
+    apply_mp70_packet(&app, &build_mp70_h_57_packet(0, 0, 0, 0, &[], &[]), true);
+    apply_mp70_packet(&app, &build_mp70_h_57_packet(1, 0, 0, 0, &[], &[]), true);
+
+    let mut found_goal = None;
+    while let Ok(evt) = rx.try_recv() {
+        if evt.event == "goal" {
+            found_goal = Some(evt.data);
+        }
+    }
+    let goal_ev = found_goal.expect("expected automatic MP-70 goal event");
+    assert_eq!(goal_ev["number"], "19");
+    assert_eq!(goal_ev["name"], "YZERMAN");
+    assert_eq!(goal_ev["attribution_source"], "vision");
+    assert!(goal_ev["assists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a.as_str().unwrap_or("").contains("24")));
+
+    // 3. Subsequent MP-70 goal without fresh possession falls back cleanly to #00 Team Goal
+    apply_mp70_packet(&app, &build_mp70_h_57_packet(2, 0, 0, 0, &[], &[]), true);
+    let mut fallback_goal = None;
+    while let Ok(evt) = rx.try_recv() {
+        if evt.event == "goal" {
+            fallback_goal = Some(evt.data);
+        }
+    }
+    let fb = fallback_goal.expect("expected fallback MP-70 goal event");
+    assert_eq!(fb["number"], "00");
+    assert_eq!(fb["attribution_source"], "scoreboard");
 }

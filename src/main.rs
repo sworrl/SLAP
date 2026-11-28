@@ -224,8 +224,11 @@ async fn main() {
         slap::tray::open_app_window(&format!("http://127.0.0.1:{}", cfg.web.port));
     }
 
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async move {
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
             let wait_tray = async {
                 if shutdown_rx.await.is_err() {
                     std::future::pending::<()>().await;
