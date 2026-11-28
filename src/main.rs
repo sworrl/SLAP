@@ -73,10 +73,31 @@ struct Cli {
     debug: bool,
 }
 
+fn is_slap_already_running(port: u16) -> bool {
+    let Ok(addr) = format!("127.0.0.1:{}", port).parse::<std::net::SocketAddr>() else {
+        return false;
+    };
+    let Ok(mut stream) =
+        std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(400))
+    else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(400)));
+    let _ = std::io::Write::write_all(
+        &mut stream,
+        b"GET /api/system/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    );
+    let mut buf = [0u8; 1024];
+    let n = std::io::Read::read(&mut stream, &mut buf).unwrap_or(0);
+    String::from_utf8_lossy(&buf[..n]).contains("Rust / Axum")
+}
+
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
-    let double_clicked = std::env::args_os().len() == 1 && slap::tray::launched_by_double_click();
+    let no_args = std::env::args_os().len() == 1;
+    let double_clicked = no_args && slap::tray::launched_by_double_click();
+    let hide_console = cli.tray || double_clicked;
     let root_dir = slap::embedded::resolve_root_dir();
     let mut cfg = Config::load_with_root(cli.config.as_deref(), &root_dir);
 
@@ -93,6 +114,54 @@ async fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::new(filter))
         .init();
+
+    // Bind web listener BEFORE hiding console or touching serial/DB so single-instance
+    // checks and port conflicts surface cleanly instead of failing silently.
+    let mut bound_listener = None;
+    let initial_addr = format!("{}:{}", cfg.web.host, cfg.web.port);
+    match tokio::net::TcpListener::bind(&initial_addr).await {
+        Ok(l) => bound_listener = Some(l),
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+            if is_slap_already_running(cfg.web.port) {
+                tracing::info!(
+                    "SLAP is already running on http://127.0.0.1:{}; opening Control Room window.",
+                    cfg.web.port
+                );
+                if !cli.no_open {
+                    slap::tray::open_app_window(&format!("http://127.0.0.1:{}", cfg.web.port));
+                }
+                return;
+            }
+            if cli.port.is_none() {
+                for p in (cfg.web.port + 1)..=(cfg.web.port.saturating_add(10)) {
+                    let probe_addr = format!("{}:{}", cfg.web.host, p);
+                    if let Ok(l) = tokio::net::TcpListener::bind(&probe_addr).await {
+                        tracing::warn!("Port {} in use by another app; switched SLAP to port {}", cfg.web.port, p);
+                        cfg.web.port = p;
+                        bound_listener = Some(l);
+                        break;
+                    }
+                }
+            }
+            if bound_listener.is_none() {
+                let msg = format!("Port {} is already in use by another application.", cfg.web.port);
+                tracing::error!("{}", msg);
+                if hide_console {
+                    slap::tray::show_error_dialog("SLAP Startup Error", &msg);
+                }
+                std::process::exit(1);
+            }
+        }
+        Err(e) => {
+            let msg = format!("Failed to bind {}: {}", initial_addr, e);
+            tracing::error!("{}", msg);
+            if hide_console {
+                slap::tray::show_error_dialog("SLAP Startup Error", &msg);
+            }
+            std::process::exit(1);
+        }
+    }
+    let listener = bound_listener.unwrap();
 
     let db = Database::open(None).expect("Failed to initialize SQLite database");
     let app = AppState::new(cfg.clone(), db, root_dir.clone());
@@ -136,7 +205,6 @@ async fn main() {
     let addr = format!("{}:{}", cfg.web.host, cfg.web.port);
     tracing::info!("SLAP v{} listening on http://{}", env!("CARGO_PKG_VERSION"), addr);
 
-    let hide_console = cli.tray || double_clicked;
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let (tray_handle, _keep_shutdown_tx) = if !cli.no_tray {
         match slap::tray::start_tray(app.clone(), cfg.web.port, hide_console, shutdown_tx) {
@@ -151,12 +219,9 @@ async fn main() {
     };
 
     let router = build_router(app);
-    let listener = tokio::net::TcpListener::bind(&addr)
-        .await
-        .unwrap_or_else(|e| panic!("Failed to bind {}: {}", addr, e));
-
-    if (double_clicked || cli.open) && !cli.no_open {
-        slap::tray::open_browser_url(&format!("http://127.0.0.1:{}", cfg.web.port));
+    let auto_open = !cli.no_open && (cli.open || double_clicked || no_args);
+    if auto_open {
+        slap::tray::open_app_window(&format!("http://127.0.0.1:{}", cfg.web.port));
     }
 
     axum::serve(listener, router)

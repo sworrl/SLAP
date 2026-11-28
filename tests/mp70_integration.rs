@@ -222,10 +222,45 @@ async fn test_http_router_smoke() {
     assert_eq!(res.status(), StatusCode::OK);
 
     let res = router
+        .clone()
         .oneshot(Request::builder().uri("/scorebug").body(Body::empty()).unwrap())
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+
+    for uri in ["/remote", "/m", "/manifest.json", "/css/remote.css"] {
+        let r = router
+            .clone()
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK, "failed route {}", uri);
+    }
+
+    let net_res = router
+        .clone()
+        .oneshot(Request::builder().uri("/api/system/network").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(net_res.status(), StatusCode::OK);
+    let net_body = net_res.into_body().collect().await.unwrap().to_bytes();
+    let nv: Value = serde_json::from_slice(&net_body).unwrap();
+    assert_eq!(nv["status"], "ok");
+    assert!(nv["remote_url"].as_str().unwrap_or("").ends_with("/remote"));
+
+    let qr_res = router
+        .oneshot(Request::builder().uri("/api/system/qr.svg").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(qr_res.status(), StatusCode::OK);
+    let ct = qr_res
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(ct.contains("image/svg+xml"), "unexpected QR content-type: {}", ct);
+    let qr_body = String::from_utf8(qr_res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(qr_body.contains("<svg"), "expected SVG root element");
 }
 
 #[tokio::test]
@@ -346,14 +381,20 @@ async fn test_standalone_embedded_assets_without_repo_files() {
 
     for uri in [
         "/",
+        "/remote",
+        "/m",
+        "/manifest.json",
         "/scorebug",
         "/playtest",
         "/css/aero-theme.css",
+        "/css/remote.css",
         "/css/overlays.css",
         "/js/slap-ws.js",
         "/logos/home.svg",
         "/api/playtests",
         "/api/serial/replays",
+        "/api/system/network",
+        "/api/system/qr.svg",
         "/api/docs",
         "/docs/file/PROTOCOL_NOTES.md",
     ] {

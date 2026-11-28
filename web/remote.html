@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#04101e">
+    <title>SLAP Phone Remote</title>
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" type="image/webp" href="/img/favicon.webp">
+    <link rel="apple-touch-icon" href="/img/favicon.png">
+    <link rel="stylesheet" href="/css/remote.css">
+    <script src="/js/slap-ws.js"></script>
+    <script src="/js/arena-sfx.js"></script>
+</head>
+<body>
+    <div class="r-toast" id="rToast"></div>
+
+    <div class="remote-shell">
+        <!-- Hardware LCD Live Telemetry Header -->
+        <header class="lcd-bezel">
+            <div class="lcd-status-bar">
+                <div class="lcd-brand">
+                    <img src="/img/SLAP_icon.webp" alt="">
+                    <span>SLAP REMOTE</span>
+                </div>
+                <div class="led-row">
+                    <span class="led-pill" id="rWsLed"><span class="dot"></span><span>OFFLINE</span></span>
+                    <span class="led-pill info" id="rInputLed"><span class="dot"></span><span>IDLE</span></span>
+                    <span class="led-pill onair" id="rBugLed"><span class="dot"></span><span>BUG ON</span></span>
+                    <button class="sfx-mini" id="rSfxBtn" onclick="toggleRemoteSfx()">SFX OFF</button>
+                </div>
+            </div>
+
+            <div class="lcd-scoreboard">
+                <div class="lcd-side home">
+                    <img id="rHomeLogo" src="/logos/home.svg" alt="">
+                    <div class="lcd-team-meta">
+                        <div class="lcd-tag" id="rHomeTag">HOM</div>
+                        <div class="lcd-sog">SOG <span id="rHomeSog">0</span></div>
+                    </div>
+                    <div class="lcd-score" id="rHomeScore">0</div>
+                </div>
+
+                <div class="lcd-center">
+                    <span class="lcd-period" id="rPeriod">P1</span>
+                    <div class="lcd-clock" id="rClock">20:00</div>
+                    <div class="lcd-pp" id="rPpText"></div>
+                </div>
+
+                <div class="lcd-side away">
+                    <img id="rAwayLogo" src="/logos/away.svg" alt="">
+                    <div class="lcd-team-meta">
+                        <div class="lcd-tag" id="rAwayTag">AWY</div>
+                        <div class="lcd-sog">SOG <span id="rAwaySog">0</span></div>
+                    </div>
+                    <div class="lcd-score" id="rAwayScore">0</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- DECK 1: SCORE & ARENA HANDHELD REMOTE -->
+        <section class="deck active" id="deck-score">
+            <div class="pad-card">
+                <div class="pad-title">
+                    <span>Goal &amp; Scorer Pad</span>
+                    <span id="rActivePlaytest" style="font-size:0.65rem;color:#fde047;"></span>
+                </div>
+
+                <div class="scorer-grid">
+                    <div>
+                        <label class="r-lbl">Home Scorer</label>
+                        <select class="r-select" id="rHomeScorer"></select>
+                    </div>
+                    <div>
+                        <label class="r-lbl">Away Scorer</label>
+                        <select class="r-select" id="rAwayScorer"></select>
+                    </div>
+                </div>
+
+                <div class="rgrid2">
+                    <div>
+                        <button class="rbtn rbtn-goal rbtn-home" onclick="remoteGoal('home')">
+                            <span>+1 HOME GOAL</span>
+                            <small id="rHomeGoalSub">HOME</small>
+                        </button>
+                        <div class="sub-strip">
+                            <button class="rbtn rbtn-compact" onclick="bumpShot('home', 1)">+1 SOG</button>
+                            <button class="rbtn rbtn-compact" onclick="bumpScore('home', -1)">-1 GOAL</button>
+                        </div>
+                    </div>
+                    <div>
+                        <button class="rbtn rbtn-goal rbtn-away" onclick="remoteGoal('away')">
+                            <span>+1 AWAY GOAL</span>
+                            <small id="rAwayGoalSub">AWAY</small>
+                        </button>
+                        <div class="sub-strip">
+                            <button class="rbtn rbtn-compact" onclick="bumpShot('away', 1)">+1 SOG</button>
+                            <button class="rbtn rbtn-compact" onclick="bumpScore('away', -1)">-1 GOAL</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="rgrid2 mt8">
+                    <button class="rbtn rbtn-compact" onclick="bumpShot('home', -1)">-1 Home SOG</button>
+                    <button class="rbtn rbtn-compact" onclick="bumpShot('away', -1)">-1 Away SOG</button>
+                </div>
+            </div>
+
+            <div class="pad-card">
+                <button class="rbtn rbtn-green" id="rBugRocker" onclick="toggleRemoteBug()">SCOREBUG ON AIR (TAP TO HIDE)</button>
+                <div class="rgrid3 mt8">
+                    <button class="rbtn rbtn-gold" onclick="remoteHorn('goal')">GOAL HORN</button>
+                    <button class="rbtn rbtn-aqua" onclick="remoteHorn('pp')">PP STINGER</button>
+                    <button class="rbtn" onclick="remoteHorn('buzzer')">BUZZER</button>
+                </div>
+            </div>
+
+            <div class="pad-card">
+                <div class="pad-title"><span>Quick Penalty Pad</span><span id="rPenDurLabel">2:00</span></div>
+                <div class="pen-dur-row">
+                    <button class="rbtn rbtn-compact seg-btn active" data-sec="120" onclick="selectPenDur(120, this)">2:00</button>
+                    <button class="rbtn rbtn-compact seg-btn" data-sec="240" onclick="selectPenDur(240, this)">4:00</button>
+                    <button class="rbtn rbtn-compact seg-btn" data-sec="300" onclick="selectPenDur(300, this)">5:00</button>
+                </div>
+                <div class="rgrid3">
+                    <button class="rbtn rbtn-home rbtn-compact" onclick="remotePen('home')">+PEN HOME</button>
+                    <button class="rbtn rbtn-away rbtn-compact" onclick="remotePen('away')">+PEN AWAY</button>
+                    <button class="rbtn rbtn-red rbtn-compact" onclick="remoteClearPens()">CLEAR PENS</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- DECK 2: BROADCAST GRAPHICS SWITCHER -->
+        <section class="deck" id="deck-gfx">
+            <div class="pad-card">
+                <div class="pad-title"><span>Broadcast Switcher Keys</span><span>OBS / WS</span></div>
+                <div class="rgrid2">
+                    <button class="rbtn sw-key rbtn-home" onclick="remoteFanfare('home')">
+                        <span class="sw-led"></span>
+                        <span>HOME FANFARE</span>
+                        <small>Uses Home Scorer</small>
+                    </button>
+                    <button class="rbtn sw-key rbtn-away" onclick="remoteFanfare('away')">
+                        <span class="sw-led"></span>
+                        <span>AWAY FANFARE</span>
+                        <small>Uses Away Scorer</small>
+                    </button>
+                    <button class="rbtn sw-key" onclick="remotePost('/api/overlay/powerplay', {team:'home', duration: penDurSec})">
+                        <span class="sw-led"></span>
+                        <span>HOME POWER PLAY</span>
+                        <small>On-Air Bug</small>
+                    </button>
+                    <button class="rbtn sw-key" onclick="remotePost('/api/overlay/powerplay', {team:'away', duration: penDurSec})">
+                        <span class="sw-led"></span>
+                        <span>AWAY POWER PLAY</span>
+                        <small>On-Air Bug</small>
+                    </button>
+                    <button class="rbtn sw-key" onclick="remotePost('/api/overlay/penalty', {})">
+                        <span class="sw-led"></span>
+                        <span>PENALTY BOX</span>
+                        <small>Toggle Card</small>
+                    </button>
+                    <button class="rbtn sw-key" id="rReplayKey" onclick="toggleInstantReplay()">
+                        <span class="sw-led"></span>
+                        <span>INSTANT REPLAY</span>
+                        <small id="rReplayKeySub">Off Air</small>
+                    </button>
+                    <button class="rbtn sw-key" onclick="remotePost('/api/overlay/intro', {venue:'LIVE HOCKEY BROADCAST', duration:9000})">
+                        <span class="sw-led"></span>
+                        <span>GAME INTRO</span>
+                        <small>Matchup Graphic</small>
+                    </button>
+                    <button class="rbtn sw-key" onclick="remotePost('/api/overlay/period', {duration:9000})">
+                        <span class="sw-led"></span>
+                        <span>PERIOD SUMMARY</span>
+                        <small>Intermission Card</small>
+                    </button>
+                    <button class="rbtn sw-key" onclick="remoteStars()">
+                        <span class="sw-led"></span>
+                        <span>THREE STARS</span>
+                        <small>Top Scorers</small>
+                    </button>
+                    <button class="rbtn sw-key" onclick="remotePlayerCard()">
+                        <span class="sw-led"></span>
+                        <span>PLAYER CARD</span>
+                        <small>Selected Scorer</small>
+                    </button>
+                </div>
+
+                <div class="mt10">
+                    <label class="r-lbl">Broadcast Ticker Text</label>
+                    <input class="r-input" id="rTickerInput" value="LIVE HOCKEY STREAM ON SLAP">
+                    <div class="rgrid2 mt8">
+                        <button class="rbtn rbtn-aqua rbtn-compact" onclick="remoteTicker(true)">SHOW TICKER</button>
+                        <button class="rbtn rbtn-compact" onclick="remoteTicker(false)">HIDE TICKER</button>
+                    </div>
+                </div>
+
+                <button class="rbtn rbtn-red mt10" onclick="clearAllOverlays()">CLEAR ALL OVERLAYS</button>
+            </div>
+        </section>
+
+        <!-- DECK 3: CLOCK, PERIOD & REPLAY DECK -->
+        <section class="deck" id="deck-clock">
+            <div class="pad-card">
+                <div class="pad-title"><span>Period Selector</span></div>
+                <div class="rgrid5">
+                    <button class="rbtn rbtn-compact" onclick="setPeriod('1')">1</button>
+                    <button class="rbtn rbtn-compact" onclick="setPeriod('2')">2</button>
+                    <button class="rbtn rbtn-compact" onclick="setPeriod('3')">3</button>
+                    <button class="rbtn rbtn-compact" onclick="setPeriod('OT')">OT</button>
+                    <button class="rbtn rbtn-compact" onclick="setPeriod('SO')">SO</button>
+                </div>
+
+                <div class="pad-title mt10"><span>Clock Presets &amp; Manual Set</span></div>
+                <div class="rgrid5">
+                    <button class="rbtn rbtn-compact" onclick="setClockPreset('20:00')">20:00</button>
+                    <button class="rbtn rbtn-compact" onclick="setClockPreset('15:00')">15:00</button>
+                    <button class="rbtn rbtn-compact" onclick="setClockPreset('10:00')">10:00</button>
+                    <button class="rbtn rbtn-compact" onclick="setClockPreset('5:00')">5:00</button>
+                    <button class="rbtn rbtn-compact" onclick="setClockPreset('1:00')">1:00</button>
+                </div>
+                <div class="rgrid2 mt8">
+                    <input class="r-input" id="rClockInput" value="20:00" placeholder="MM:SS">
+                    <button class="rbtn rbtn-aqua rbtn-compact" onclick="applyClockInput()">SET CLOCK</button>
+                </div>
+            </div>
+
+            <div class="pad-card">
+                <div class="pad-title"><span>MP-70 Simulator &amp; Capture Replay</span></div>
+                <div class="rgrid2">
+                    <button class="rbtn rbtn-green rbtn-compact" onclick="remotePost('/api/simulator/start', {})">START SIM</button>
+                    <button class="rbtn rbtn-compact" onclick="remotePost('/api/simulator/stop', {})">STOP SIM</button>
+                </div>
+
+                <div class="mt10">
+                    <label class="r-lbl">Capture File</label>
+                    <select class="r-select" id="rReplaySelect"></select>
+                    <div class="rgrid4 mt8">
+                        <button class="rbtn rbtn-green rbtn-compact" onclick="startRemoteReplay(false)">PLAY</button>
+                        <button class="rbtn rbtn-aqua rbtn-compact" onclick="startRemoteReplay(true)">ACTION</button>
+                        <button class="rbtn rbtn-compact" onclick="remotePost('/api/serial/replay/pause', {})">PAUSE</button>
+                        <button class="rbtn rbtn-red rbtn-compact" onclick="remotePost('/api/serial/replay/stop', {})">STOP</button>
+                    </div>
+                    <div class="rgrid4 mt8">
+                        <button class="rbtn rbtn-compact" onclick="remotePost('/api/serial/replay/speed', {speed:1})">1x</button>
+                        <button class="rbtn rbtn-compact" onclick="remotePost('/api/serial/replay/speed', {speed:2})">2x</button>
+                        <button class="rbtn rbtn-compact" onclick="remotePost('/api/serial/replay/speed', {speed:5})">5x</button>
+                        <button class="rbtn rbtn-compact" onclick="remotePost('/api/serial/replay/speed', {speed:10})">10x</button>
+                    </div>
+                </div>
+
+                <button class="rbtn rbtn-gold rbtn-compact mt10" onclick="remotePost('/api/playtest/load', {id:'redwings_1988_g5_p3'})">LOAD 1988 RED WINGS TEAMS</button>
+            </div>
+        </section>
+
+        <!-- DECK 4: SAVED TEAMS & DESKTOP SWITCH -->
+        <section class="deck" id="deck-teams">
+            <div class="pad-card">
+                <div class="pad-title">
+                    <span>Saved Team Database</span>
+                    <button class="sfx-mini" onclick="loadRemoteTeamsDb()">REFRESH</button>
+                </div>
+                <div class="team-list" id="rTeamList"></div>
+            </div>
+
+            <div class="pad-card">
+                <div class="pad-title"><span>LAN Pairing &amp; Control Room</span></div>
+                <div id="rLanUrlBox" style="font-size:0.78rem;color:#7dd3fc;word-break:break-all;margin-bottom:9px;">Detecting LAN IP...</div>
+                <button class="rbtn rbtn-aqua rbtn-compact" onclick="openDesktopView()">Open Full Desktop Control Room</button>
+            </div>
+        </section>
+    </div>
+
+    <nav class="bottom-nav">
+        <button class="bnav-btn active" data-deck="score" onclick="switchDeck('score')">SCORE</button>
+        <button class="bnav-btn" data-deck="gfx" onclick="switchDeck('gfx')">GFX</button>
+        <button class="bnav-btn" data-deck="clock" onclick="switchDeck('clock')">CLOCK</button>
+        <button class="bnav-btn" data-deck="teams" onclick="switchDeck('teams')">TEAMS</button>
+    </nav>
+
+    <script>
+        let latestState = null;
+        let latestTeams = null;
+        let latestRoster = { home: { players: [] }, away: { players: [] } };
+        let bugVisible = true;
+        let penDurSec = 120;
+        let replayBugOn = false;
+
+        function tapFeedback(ms = 14) {
+            try {
+                if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.isActive)) {
+                    navigator.vibrate(ms);
+                }
+            } catch (_) {}
+        }
+
+        function showToast(msg, isErr = false) {
+            const el = document.getElementById("rToast");
+            el.textContent = msg;
+            el.className = "r-toast" + (isErr ? " err" : "");
+            el.style.display = "block";
+            clearTimeout(el._t);
+            el._t = setTimeout(() => { el.style.display = "none"; }, 2200);
+        }
+
+        async function remotePost(url, body = {}) {
+            tapFeedback();
+            try {
+                const res = await fetch(url, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) showToast(data.error || `Error ${res.status}`, true);
+                return data;
+            } catch (e) {
+                showToast("Network error: " + e.message, true);
+                return null;
+            }
+        }
+
+        function switchDeck(name) {
+            tapFeedback(10);
+            document.querySelectorAll(".bnav-btn").forEach(b => b.classList.toggle("active", b.dataset.deck === name));
+            document.querySelectorAll(".deck").forEach(d => d.classList.toggle("active", d.id === `deck-${name}`));
+            if (name === "teams") loadRemoteTeamsDb();
+        }
+
+        function toggleRemoteSfx() {
+            tapFeedback();
+            const on = window.arenaSfx.toggle();
+            const btn = document.getElementById("rSfxBtn");
+            btn.textContent = on ? "SFX ON" : "SFX OFF";
+            btn.className = "sfx-mini" + (on ? " active" : "");
+        }
+
+        function selectedScorer(side) {
+            const sel = document.getElementById(side === "away" ? "rAwayScorer" : "rHomeScorer");
+            const num = sel?.value || "";
+            const list = side === "away" ? (latestRoster.away?.players || []) : (latestRoster.home?.players || []);
+            const pl = list.find(p => p.number === num);
+            return pl ? { number: pl.number, name: pl.name } : { number: "00", name: undefined };
+        }
+
+        function remoteGoal(side) {
+            const s = selectedScorer(side);
+            remotePost("/api/goal", { side, number: s.number, ...(s.name ? { name: s.name } : {}) });
+            showToast(`${side.toUpperCase()} +1 GOAL`);
+        }
+
+        function remoteFanfare(team) {
+            const s = selectedScorer(team);
+            remotePost("/api/overlay/goal", { team, number: s.number, ...(s.name ? { name: s.name } : {}), duration: 4800 });
+            showToast(`${team.toUpperCase()} FANFARE`);
+        }
+
+        function bumpScore(side, delta) {
+            const g = latestState?.game || {};
+            const key = side === "home" ? "home" : "away";
+            const cur = side === "home" ? (g.home || 0) : (g.away || 0);
+            remotePost("/api/state", { [key]: Math.max(0, cur + delta) });
+        }
+
+        function bumpShot(side, delta) {
+            const g = latestState?.game || {};
+            const key = side === "home" ? "home_shots" : "away_shots";
+            remotePost("/api/state", { [key]: Math.max(0, (g[key] || 0) + delta) });
+        }
+
+        function toggleRemoteBug() {
+            remotePost(bugVisible ? "/api/bug/hide" : "/api/bug/show", {});
+        }
+
+        function remoteHorn(kind) {
+            if (kind === "goal") window.arenaSfx.playGoalHorn(true);
+            else if (kind === "pp") window.arenaSfx.playPowerPlayStinger(true);
+            else window.arenaSfx.playBuzzer(true);
+            remotePost("/api/horn", { kind });
+        }
+
+        function selectPenDur(sec, btn) {
+            tapFeedback(10);
+            penDurSec = sec;
+            document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b === btn));
+            document.getElementById("rPenDurLabel").textContent = `${Math.floor(sec / 60)}:00`;
+        }
+
+        function remotePen(side) {
+            const s = selectedScorer(side);
+            remotePost("/api/penalty", { side, duration: penDurSec, player: s.number });
+            showToast(`+${Math.floor(penDurSec / 60)}m ${side.toUpperCase()} PEN`);
+        }
+
+        function remoteClearPens() {
+            remotePost("/api/penalty/clear", { side: "both" });
+            showToast("Penalties cleared");
+        }
+
+        function toggleInstantReplay() {
+            replayBugOn = !replayBugOn;
+            remotePost(replayBugOn ? "/api/overlay/replay" : "/api/overlay/replay/hide", replayBugOn ? { text: "INSTANT REPLAY" } : {});
+            const key = document.getElementById("rReplayKey");
+            key.classList.toggle("live", replayBugOn);
+            document.getElementById("rReplayKeySub").textContent = replayBugOn ? "On Air" : "Off Air";
+        }
+
+        function remoteStars() {
+            const h = latestRoster.home?.players?.[0] || { number: "19", name: "HOME STAR" };
+            const a = latestRoster.away?.players?.[0] || { number: "9", name: "AWAY STAR" };
+            remotePost("/api/overlay/stars", {
+                stars: [
+                    { rank: 1, number: h.number, name: h.name, team: "home", stat: "1ST STAR" },
+                    { rank: 2, number: a.number, name: a.name, team: "away", stat: "2ND STAR" }
+                ],
+                duration: 12000
+            });
+            showToast("Three Stars on air");
+        }
+
+        function remotePlayerCard() {
+            const s = selectedScorer("home");
+            remotePost("/api/overlay/player", { team: "home", number: s.number, name: s.name || "PLAYER", stats: "ON ICE", duration: 7500 });
+            showToast("Player card on air");
+        }
+
+        function remoteTicker(show) {
+            if (show) {
+                const text = document.getElementById("rTickerInput").value.trim() || "LIVE HOCKEY BROADCAST";
+                remotePost("/api/overlay/ticker", { text });
+            } else {
+                remotePost("/api/overlay/ticker/hide", {});
+            }
+        }
+
+        async function clearAllOverlays() {
+            tapFeedback(24);
+            replayBugOn = false;
+            document.getElementById("rReplayKey").classList.remove("live");
+            document.getElementById("rReplayKeySub").textContent = "Off Air";
+            await Promise.all([
+                remotePost("/api/overlay/goal/hide", {}),
+                remotePost("/api/overlay/powerplay/hide", {}),
+                remotePost("/api/overlay/player/hide", {}),
+                remotePost("/api/overlay/goalie/hide", {}),
+                remotePost("/api/overlay/intro/hide", {}),
+                remotePost("/api/overlay/period/hide", {}),
+                remotePost("/api/overlay/stars/hide", {}),
+                remotePost("/api/overlay/replay/hide", {}),
+                remotePost("/api/overlay/ticker/hide", {})
+            ]);
+            showToast("All overlays cleared");
+        }
+
+        function setPeriod(p) {
+            remotePost("/api/state", { period: p });
+            showToast(`Period set to ${p}`);
+        }
+
+        function setClockPreset(c) {
+            document.getElementById("rClockInput").value = c;
+            remotePost("/api/state", { clock: c });
+            showToast(`Clock set to ${c}`);
+        }
+
+        function applyClockInput() {
+            const c = document.getElementById("rClockInput").value.trim();
+            if (!c) return;
+            remotePost("/api/state", { clock: c });
+            showToast(`Clock set to ${c}`);
+        }
+
+        function startRemoteReplay(jump) {
+            const file = document.getElementById("rReplaySelect").value;
+            if (!file) return showToast("No capture file selected", true);
+            remotePost("/api/serial/replay/start", { file, speed: 1, loop: true, jump_to_action: jump });
+            showToast("Replay started");
+        }
+
+        function applyStateUpdate(s) {
+            latestState = s;
+            const g = s.game || {};
+            document.getElementById("rHomeScore").textContent = g.home ?? 0;
+            document.getElementById("rAwayScore").textContent = g.away ?? 0;
+            document.getElementById("rHomeSog").textContent = g.home_shots ?? 0;
+            document.getElementById("rAwaySog").textContent = g.away_shots ?? 0;
+            document.getElementById("rPeriod").textContent = `P${g.period || "1"}`;
+            document.getElementById("rClock").textContent = g.clock_tenths || g.clock || "20:00";
+
+            const hPens = (g.home_penalty_details || []).length;
+            const aPens = (g.away_penalty_details || []).length;
+            const ppEl = document.getElementById("rPpText");
+            if (aPens > hPens) ppEl.textContent = "HOME POWER PLAY";
+            else if (hPens > aPens) ppEl.textContent = "AWAY POWER PLAY";
+            else ppEl.textContent = "";
+
+            bugVisible = s.bug_visible !== false;
+            const bLed = document.getElementById("rBugLed");
+            bLed.className = "led-pill " + (bugVisible ? "onair" : "");
+            bLed.querySelector("span:last-child").textContent = bugVisible ? "BUG ON" : "BUG OFF";
+
+            const bRock = document.getElementById("rBugRocker");
+            bRock.className = "rbtn " + (bugVisible ? "rbtn-green" : "");
+            bRock.textContent = bugVisible ? "SCOREBUG: ON AIR (TAP TO HIDE)" : "SCOREBUG: HIDDEN (TAP TO SHOW)";
+
+            const inLed = document.getElementById("rInputLed");
+            if (s.replay_active) { inLed.querySelector("span:last-child").textContent = "REPLAY"; }
+            else if (s.serial_connected) { inLed.querySelector("span:last-child").textContent = "SERIAL"; }
+            else if (s.simulator_running) { inLed.querySelector("span:last-child").textContent = "SIM"; }
+            else { inLed.querySelector("span:last-child").textContent = "IDLE"; }
+        }
+
+        function applyTeamsUpdate(t) {
+            latestTeams = t;
+            if (t.home) {
+                document.documentElement.style.setProperty("--home-primary", t.home.primary_color || "#1d6ce0");
+                document.documentElement.style.setProperty("--home-secondary", t.home.secondary_color || "#0f3f8f");
+                document.getElementById("rHomeTag").textContent = t.home.short_name || t.home.name || "HOM";
+                document.getElementById("rHomeGoalSub").textContent = t.home.name || "HOME";
+                document.getElementById("rHomeLogo").src = t.home.logo?.startsWith("/") ? t.home.logo : `/logos/${t.home.logo || "home.svg"}`;
+            }
+            if (t.away) {
+                document.documentElement.style.setProperty("--away-primary", t.away.primary_color || "#dc2626");
+                document.documentElement.style.setProperty("--away-secondary", t.away.secondary_color || "#8b1414");
+                document.getElementById("rAwayTag").textContent = t.away.short_name || t.away.name || "AWY";
+                document.getElementById("rAwayGoalSub").textContent = t.away.name || "AWAY";
+                document.getElementById("rAwayLogo").src = t.away.logo?.startsWith("/") ? t.away.logo : `/logos/${t.away.logo || "away.svg"}`;
+            }
+        }
+
+        function applyRosterUpdate(r) {
+            latestRoster = r || { home: { players: [] }, away: { players: [] } };
+            const fill = (id, players) => {
+                const el = document.getElementById(id);
+                const prev = el.value;
+                el.innerHTML = `<option value="00">#00 TEAM GOAL</option>` + (players || []).map(p =>
+                    `<option value="${p.number}">#${p.number} ${p.name}</option>`
+                ).join("");
+                if (prev && [...el.options].some(o => o.value === prev)) el.value = prev;
+            };
+            fill("rHomeScorer", latestRoster.home?.players || []);
+            fill("rAwayScorer", latestRoster.away?.players || []);
+        }
+
+        async function loadRemoteTeamsDb() {
+            const res = await fetch("/api/team-db");
+            const data = await res.json().catch(() => ({}));
+            const teams = data.teams || [];
+            document.getElementById("rTeamList").innerHTML = teams.map(t => {
+                const logo = t.logo?.startsWith("/") ? t.logo : `/logos/${t.logo || "home.svg"}`;
+                return `
+                    <div class="team-item" style="background:linear-gradient(145deg, ${t.primary_color}66, ${t.secondary_color}aa);">
+                        <div class="team-item-left">
+                            <img src="${logo}" alt="">
+                            <div>
+                                <div class="team-item-name">${t.name}</div>
+                                <div class="team-item-tag">${t.short_name} &middot; ${(t.players || []).length} players</div>
+                            </div>
+                        </div>
+                        <div class="team-item-btns">
+                            <button class="rbtn rbtn-aqua" onclick="applySavedSide(${t.id}, 'home')">HOME</button>
+                            <button class="rbtn rbtn-red" onclick="applySavedSide(${t.id}, 'away')">AWAY</button>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        async function applySavedSide(id, side) {
+            await remotePost(`/api/team-db/${id}/apply`, { side });
+            showToast(`Applied ${side.toUpperCase()} team`);
+        }
+
+        function openDesktopView() {
+            sessionStorage.setItem("slapForceDesktop", "1");
+            window.location.href = "/?desktop=1";
+        }
+
+        const ws = new SlapSocket();
+        ws.on("connect", () => {
+            const el = document.getElementById("rWsLed");
+            el.className = "led-pill ok";
+            el.querySelector("span:last-child").textContent = "LIVE";
+        });
+        ws.on("disconnect", () => {
+            const el = document.getElementById("rWsLed");
+            el.className = "led-pill";
+            el.querySelector("span:last-child").textContent = "OFFLINE";
+        });
+        ws.on("state_update", applyStateUpdate);
+        ws.on("teams_update", applyTeamsUpdate);
+        ws.on("roster_update", applyRosterUpdate);
+        ws.on("goal", () => {
+            document.body.classList.remove("goal-flash");
+            void document.body.offsetWidth;
+            document.body.classList.add("goal-flash");
+            tapFeedback(50);
+            window.arenaSfx.playGoalHorn(false);
+        });
+
+        (async function bootRemote() {
+            const [st, tm, ros, rep, net] = await Promise.all([
+                fetch("/api/state").then(r => r.json()).catch(() => null),
+                fetch("/api/teams").then(r => r.json()).catch(() => null),
+                fetch("/api/roster").then(r => r.json()).catch(() => null),
+                fetch("/api/serial/replays").then(r => r.json()).catch(() => null),
+                fetch("/api/system/network").then(r => r.json()).catch(() => null)
+            ]);
+            if (st) applyStateUpdate(st);
+            if (tm) applyTeamsUpdate(tm);
+            if (ros) applyRosterUpdate(ros);
+            if (rep && rep.files) {
+                document.getElementById("rReplaySelect").innerHTML = rep.files.map(f =>
+                    `<option value="${f.path}">${f.name}</option>`
+                ).join("");
+            }
+            if (net) {
+                document.getElementById("rLanUrlBox").textContent = `Remote URL: ${net.remote_url}`;
+            }
+            loadRemoteTeamsDb();
+        })();
+    </script>
+</body>
+</html>

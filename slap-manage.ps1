@@ -187,9 +187,9 @@ function Invoke-Deploy {
             $startMenuDir = Join-Path ([Environment]::GetFolderPath("Programs")) "SLAP"
             New-Item -ItemType Directory -Force -Path $startMenuDir | Out-Null
             if (Test-Path $desktop) {
-                New-Shortcut (Join-Path $desktop "SLAP Scoreboard.lnk") $InstalledExe $InstallDir "" "SLAP Scoreboard Live Automation Platform"
+                New-Shortcut (Join-Path $desktop "SLAP Scoreboard.lnk") $InstalledExe $InstallDir "--no-caspar --tray --open" "SLAP Scoreboard Live Automation Platform"
             }
-            New-Shortcut (Join-Path $startMenuDir "SLAP Scoreboard.lnk") $InstalledExe $InstallDir "" "SLAP Scoreboard Live Automation Platform"
+            New-Shortcut (Join-Path $startMenuDir "SLAP Scoreboard.lnk") $InstalledExe $InstallDir "--no-caspar --tray --open" "SLAP Scoreboard Live Automation Platform"
             New-Shortcut (Join-Path $startMenuDir "SLAP Built-in Simulator.lnk") $InstalledExe $InstallDir "--no-caspar --simulate --tray --open" "Launch SLAP in Simulator Mode"
             Write-Host "Desktop and Start Menu shortcuts updated."
         }

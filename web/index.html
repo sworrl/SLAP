@@ -6,6 +6,18 @@
     <title>SLAP v3.0 Broadcast Control Room</title>
     <link rel="icon" type="image/webp" href="/img/favicon.webp">
     <link rel="stylesheet" href="/css/aero-theme.css">
+    <script>
+        (function () {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get("desktop") === "1") {
+                sessionStorage.setItem("slapForceDesktop", "1");
+                return;
+            }
+            if (sessionStorage.getItem("slapForceDesktop") !== "1" && window.innerWidth <= 768 && navigator.maxTouchPoints > 0) {
+                window.location.replace("/remote");
+            }
+        })();
+    </script>
     <script src="/js/slap-ws.js"></script>
     <script src="/js/arena-sfx.js"></script>
 </head>
@@ -50,15 +62,96 @@
         </nav>
 
         <div class="top-actions">
+            <button class="btn btn-sm" id="guideToggleBtn" onclick="toggleWelcomeGuide()">Quick Guide</button>
+            <button class="btn btn-sm btn-cyan" onclick="openRemoteModal()">Phone Remote</button>
             <button class="btn btn-sm" id="sfxBtn" onclick="toggleSfx()">SFX: OFF</button>
             <button class="btn btn-sm btn-green" id="bugBtn" onclick="toggleBug()">Bug: ON AIR</button>
             <a class="btn btn-sm" href="/docs">Docs</a>
         </div>
     </header>
 
+    <!-- Phone LAN Remote QR Pairing Modal -->
+    <div class="modal-backdrop" id="remoteModal" onclick="if(event.target===this)closeRemoteModal()">
+        <div class="modal-card">
+            <div class="card-header">
+                <div class="card-title">Phone LAN Remote Pairing</div>
+                <button class="btn btn-sm" onclick="closeRemoteModal()">Close</button>
+            </div>
+            <div class="qr-box">
+                <img id="remoteQrImg" src="/api/system/qr.svg" alt="SLAP Phone Remote QR Code">
+            </div>
+            <label class="lbl mt12">Scan With Phone Camera or Open on Wi-Fi LAN</label>
+            <div class="row mt8" style="flex-wrap:nowrap;">
+                <input class="input" id="remoteLanUrl" readonly value="Loading LAN URL...">
+                <button class="btn btn-aqua btn-sm" onclick="copyRemoteUrl()">Copy</button>
+                <a class="btn btn-green btn-sm" href="/remote" target="_blank">Open</a>
+            </div>
+            <div id="remoteNetWarn" style="font-size:0.75rem;color:#bae6fd;margin-top:10px;line-height:1.45;">
+                Connect your phone to the same Wi-Fi network as this computer. On Windows, allow Private network access if Windows Defender Firewall prompts on first run.
+            </div>
+        </div>
+    </div>
+
     <main class="container">
         <!-- TAB 1: LIVE OPS -->
         <section class="tab-panel active" id="tab-live">
+            <!-- First-Run & Operator Guided Launchpad -->
+            <div class="card guide-card" id="welcomeGuideCard" style="margin-bottom:14px;">
+                <div class="guide-status-strip">
+                    <div class="row" style="gap:10px;">
+                        <span class="pill ok"><span class="dot"></span><span>SLAP v3.0 IS RUNNING</span></span>
+                        <span style="font-size:0.78rem;color:#e0f2fe;font-weight:700;">Local: <code id="guideLocalUrl">http://127.0.0.1:8080</code></span>
+                        <span style="font-size:0.78rem;color:#7dd3fc;font-weight:700;">Phone LAN: <code id="guideLanUrl">detecting...</code></span>
+                    </div>
+                    <button class="btn btn-sm" onclick="hideWelcomeGuide()">Hide Guide</button>
+                </div>
+
+                <div class="guide-actions-grid">
+                    <div class="guide-tile">
+                        <div class="guide-tile-title">1. Live Rink Scoreboard (MP-70)</div>
+                        <div class="guide-tile-sub" id="guideSerialHint">Checking serial / USB-RS232 ports...</div>
+                        <div class="row mt8">
+                            <button class="btn btn-sm btn-green" onclick="connectFirstSerialOrScroll()">Connect Serial</button>
+                            <button class="btn btn-sm" onclick="switchTab('protocol')">Protocol Lab</button>
+                        </div>
+                    </div>
+
+                    <div class="guide-tile">
+                        <div class="guide-tile-title">2. Try It Now (No Scoreboard Needed)</div>
+                        <div class="guide-tile-sub">Run simulated hockey or synced Archive.org 1988 Red Wings footage.</div>
+                        <div class="row mt8">
+                            <button class="btn btn-sm btn-aqua" onclick="apiPost('/api/simulator/start', {})">Start Simulator</button>
+                            <button class="btn btn-sm btn-gold" onclick="quickRunRedWings()">1988 Red Wings</button>
+                        </div>
+                    </div>
+
+                    <div class="guide-tile">
+                        <div class="guide-tile-title">3. Use Your Phone as a Remote</div>
+                        <div class="guide-tile-sub">Score goals, horn, and overlays from your phone on the rink Wi-Fi.</div>
+                        <div class="row mt8">
+                            <button class="btn btn-sm btn-cyan" onclick="openRemoteModal()">Pair Phone (QR)</button>
+                            <a class="btn btn-sm" href="/remote" target="_blank">Open /remote</a>
+                        </div>
+                    </div>
+
+                    <div class="guide-tile">
+                        <div class="guide-tile-title">4. Send Overlays to OBS Studio</div>
+                        <div class="guide-tile-sub">Add a 1920x1080 Browser Source or load SLAP_Broadcast scene in OBS.</div>
+                        <div class="row mt8">
+                            <button class="btn btn-sm btn-primary" onclick="copyObsScorebugUrl()">Copy /scorebug</button>
+                            <button class="btn btn-sm" onclick="switchTab('overlays')">All Overlays</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="guide-checklist" id="guideChecklist">
+                    <button class="chk-pill" id="chkTeams" onclick="switchTab('teams'); markGuideStep('teams')"><span class="chk-dot"></span><span>1. Pick Home &amp; Away Teams</span></button>
+                    <button class="chk-pill" id="chkFeed" onclick="connectFirstSerialOrScroll()"><span class="chk-dot"></span><span>2. Connect Scoreboard or Test Feed</span></button>
+                    <button class="chk-pill" id="chkObs" onclick="copyObsScorebugUrl()"><span class="chk-dot"></span><span>3. Add /scorebug to OBS</span></button>
+                    <button class="chk-pill" id="chkPhone" onclick="openRemoteModal(); markGuideStep('phone')"><span class="chk-dot"></span><span>4. Pair Phone Remote on Wi-Fi</span></button>
+                </div>
+            </div>
+
             <div class="top-grid">
                 <div class="card">
                     <div class="card-header">
@@ -653,6 +746,96 @@
         }
         async function toggleBug() { await apiPost(bugVisible ? "/api/bug/hide" : "/api/bug/show", {}); }
 
+        async function openRemoteModal() {
+            const modal = document.getElementById("remoteModal");
+            modal.classList.add("open");
+            document.getElementById("remoteQrImg").src = "/api/system/qr.svg?t=" + Date.now();
+            const net = await fetch("/api/system/network").then(r => r.json()).catch(() => null);
+            if (net) {
+                document.getElementById("remoteLanUrl").value = net.remote_url;
+                if (!net.has_lan_ip) {
+                    document.getElementById("remoteNetWarn").textContent =
+                        "No non-loopback LAN IPv4 address was detected. Connect Wi-Fi or Ethernet, then reopen this modal.";
+                }
+            }
+        }
+        function closeRemoteModal() {
+            document.getElementById("remoteModal").classList.remove("open");
+        }
+        function copyRemoteUrl() {
+            const inp = document.getElementById("remoteLanUrl");
+            navigator.clipboard?.writeText(inp.value);
+            toast("Copied Phone Remote URL");
+        }
+
+        const guideStepsDone = {
+            teams: localStorage.getItem("slapStepTeams") === "1",
+            obs: localStorage.getItem("slapStepObs") === "1",
+            phone: localStorage.getItem("slapStepPhone") === "1"
+        };
+        function markGuideStep(key) {
+            guideStepsDone[key] = true;
+            if (key === "teams") localStorage.setItem("slapStepTeams", "1");
+            if (key === "obs") localStorage.setItem("slapStepObs", "1");
+            if (key === "phone") localStorage.setItem("slapStepPhone", "1");
+            renderGuideChecklist(latestState);
+        }
+        function renderGuideChecklist(s) {
+            const setDone = (id, done) => {
+                const el = document.getElementById(id);
+                if (el) el.classList.toggle("done", !!done);
+            };
+            const feedLive = !!(s && (s.serial_connected || s.replay_active || s.simulator_running));
+            setDone("chkTeams", guideStepsDone.teams);
+            setDone("chkFeed", feedLive);
+            setDone("chkObs", guideStepsDone.obs);
+            setDone("chkPhone", guideStepsDone.phone);
+        }
+        function hideWelcomeGuide() {
+            localStorage.setItem("slapHideGuide", "1");
+            document.getElementById("welcomeGuideCard").style.display = "none";
+        }
+        function toggleWelcomeGuide() {
+            const card = document.getElementById("welcomeGuideCard");
+            const show = card.style.display === "none";
+            card.style.display = show ? "block" : "none";
+            if (show) localStorage.removeItem("slapHideGuide");
+            else localStorage.setItem("slapHideGuide", "1");
+        }
+        function copyObsScorebugUrl() {
+            const url = `${window.location.origin}/scorebug`;
+            navigator.clipboard?.writeText(url);
+            markGuideStep("obs");
+            toast(`Copied OBS URL: ${url}`);
+        }
+        function connectFirstSerialOrScroll() {
+            const sel = document.getElementById("sPort");
+            if (sel && sel.value) {
+                connectSerial();
+            } else {
+                document.getElementById("sPort")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                toast("Plug in RS-232 USB adapter and click Refresh Ports");
+            }
+        }
+        async function loadGuideDiagnostics() {
+            document.getElementById("guideLocalUrl").textContent = window.location.origin;
+            if (localStorage.getItem("slapHideGuide") === "1") {
+                document.getElementById("welcomeGuideCard").style.display = "none";
+            }
+            const [net, ports] = await Promise.all([
+                fetch("/api/system/network").then(r => r.json()).catch(() => null),
+                fetch("/api/serial/ports").then(r => r.json()).catch(() => null)
+            ]);
+            if (net) {
+                document.getElementById("guideLanUrl").textContent = net.remote_url;
+            }
+            const plist = ports?.ports || [];
+            document.getElementById("guideSerialHint").textContent = plist.length
+                ? `Detected ${plist.length} port(s): ${plist.map(p => p.device).join(", ")}`
+                : "No COM/USB serial adapter detected yet. Plug in null-modem cable or run Simulator.";
+            renderGuideChecklist(latestState);
+        }
+
         // Team-Colored Canvas Goal Fanfare Stage
         let stageAnim = null, stageParticles = [];
         function playGoalStage(d) {
@@ -1209,6 +1392,7 @@
             cpPill.className = "pill " + (s.caspar_connected ? "ok" : "");
             cpPill.querySelector("span:last-child").textContent = s.caspar_connected ? "CASPAR: LIVE" : "CASPAR: OFF";
             if (g.protocol_variant) document.getElementById("protoPill").querySelector("span:last-child").textContent = `MP-70: ${g.protocol_variant.toUpperCase()}`;
+            renderGuideChecklist(s);
         }
 
         const ws = new SlapSocket();
@@ -1253,6 +1437,7 @@
             loadLogos();
             loadPlaytestList();
             loadSavedTeams();
+            loadGuideDiagnostics();
             pollSerialData();
             setInterval(pollSerialData, 800);
         })();

@@ -35,6 +35,9 @@ use crate::serial::{
 pub fn build_router(app: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(serve_index))
+        .route("/remote", get(serve_remote_page))
+        .route("/m", get(serve_remote_page))
+        .route("/manifest.json", get(serve_manifest))
         .route("/docs", get(serve_docs_page))
         .route("/scorebug", get(serve_scorebug))
         .route("/overlay", get(serve_scorebug))
@@ -117,6 +120,8 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/api/caspar/connect", post(api_caspar_connect))
         .route("/api/caspar/disconnect", post(api_caspar_disconnect))
         .route("/api/system/status", get(api_system_status))
+        .route("/api/system/network", get(api_system_network))
+        .route("/api/system/qr.svg", get(api_system_qr_svg))
         .route("/api/docs", get(api_list_docs))
         // Games & Stats DB
         .route("/api/games", get(api_list_games).post(api_create_game))
@@ -211,6 +216,24 @@ async fn serve_scorebug(State(app): State<Arc<AppState>>) -> impl IntoResponse {
 
 async fn serve_playtest_page(State(app): State<Arc<AppState>>) -> impl IntoResponse {
     read_html_rel(&app, "playtest.html").await
+}
+
+async fn serve_remote_page(State(app): State<Arc<AppState>>) -> impl IntoResponse {
+    read_html_rel(&app, "remote.html").await
+}
+
+async fn serve_manifest(State(app): State<Arc<AppState>>) -> Response<Body> {
+    match read_web_asset(&app.root_dir, "manifest.json") {
+        Some((bytes, _)) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/manifest+json; charset=utf-8")
+            .body(Body::from(bytes))
+            .unwrap(),
+        None => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::from("Missing manifest.json"))
+            .unwrap(),
+    }
 }
 
 async fn serve_overlay(
@@ -1400,6 +1423,87 @@ async fn api_system_status(State(app): State<Arc<AppState>>) -> Json<Value> {
             "simulator_enabled": cfg.simulator.enabled
         }
     }))
+}
+
+#[derive(Deserialize)]
+struct QrQuery {
+    target: Option<String>,
+}
+
+fn detect_lan_ipv4() -> Option<String> {
+    for probe in ["8.8.8.8:80", "192.168.1.1:80", "10.0.0.1:80"] {
+        if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(probe).is_ok() {
+                if let Ok(std::net::SocketAddr::V4(v4)) = sock.local_addr() {
+                    let ip = *v4.ip();
+                    if !ip.is_loopback() && !ip.is_unspecified() {
+                        return Some(ip.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn api_system_network(State(app): State<Arc<AppState>>) -> Json<Value> {
+    let cfg = app.config.read().unwrap().clone();
+    let detected = detect_lan_ipv4();
+    let has_lan_ip = detected.is_some();
+    let lan_ip = detected.unwrap_or_else(|| "127.0.0.1".to_string());
+    let port = cfg.web.port;
+    let remote_url = format!("http://{}:{}/remote", lan_ip, port);
+    let desktop_url = format!("http://{}:{}/?desktop=1", lan_ip, port);
+    Json(json!({
+        "status": "ok",
+        "lan_ip": lan_ip,
+        "has_lan_ip": has_lan_ip,
+        "port": port,
+        "bind_host": cfg.web.host,
+        "remote_url": remote_url,
+        "desktop_url": desktop_url,
+        "qr_svg_url": "/api/system/qr.svg"
+    }))
+}
+
+async fn api_system_qr_svg(State(app): State<Arc<AppState>>, Query(q): Query<QrQuery>) -> Response<Body> {
+    let cfg = app.config.read().unwrap().clone();
+    let ip = detect_lan_ipv4().unwrap_or_else(|| "127.0.0.1".to_string());
+    let url = if q.target.as_deref() == Some("desktop") {
+        format!("http://{}:{}/?desktop=1", ip, cfg.web.port)
+    } else {
+        format!("http://{}:{}/remote", ip, cfg.web.port)
+    };
+    let Ok(code) = qrcode::QrCode::with_error_correction_level(url.as_bytes(), qrcode::EcLevel::M) else {
+        return Response::builder()
+            .status(StatusCode::INTERNAL_SERVER_ERROR)
+            .body(Body::from("QR encode error"))
+            .unwrap();
+    };
+    let w = code.width();
+    let quiet = 4usize;
+    let total = w + quiet * 2;
+    let mut svg = String::with_capacity(total * 64);
+    use std::fmt::Write;
+    let _ = write!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {0} {0}" shape-rendering="crispEdges"><rect width="{0}" height="{0}" fill="#ffffff"/><path fill="#04101e" d=""##,
+        total
+    );
+    for y in 0..w {
+        for x in 0..w {
+            if code[(x, y)] == qrcode::Color::Dark {
+                let _ = write!(svg, "M{},{}h1v1h-1z", x + quiet, y + quiet);
+            }
+        }
+    }
+    svg.push_str(r##""/></svg>"##);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(svg))
+        .unwrap()
 }
 
 async fn api_list_docs(State(app): State<Arc<AppState>>) -> Json<Value> {

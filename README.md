@@ -48,11 +48,25 @@ chmod +x slap-manage.sh
 
 Note on Debian RS-232 permissions: `./slap-manage.sh install` adds your user to the `dialout` group so `/dev/ttyUSB0` opens without `sudo` (log out and back in once if you just joined `dialout`). OBS Scene Collections install to `%APPDATA%\obs-studio\basic\scenes\SLAP_Broadcast.json` on Windows and `~/.config/obs-studio/basic/scenes/SLAP_Broadcast.json` on Debian.
 
-## Live Control Room
+## Live Control Room and Guided Launchpad
 
 ![SLAP Live Control Room](docs/screenshots/dashboard-live.png)
 
-The **Live Ops** tab gives you a preview stage of whatever overlay is on air, team-colored scoreboard telemetry synced from the MP-70 wire, a scorer picker populated from the active roster, manual score/clock/penalty overrides, serial port and firmware selection, and a capture file replay deck so you can test games off a real scoreboard log without standing at the rink.
+Double-clicking `slap.exe` (or using the Desktop / Start Menu shortcuts) opens SLAP in a dedicated local desktop app window (`msedge --app=...` or Chrome `--app=...`, falling back to your default browser) and puts a status balloon plus icon in the system tray. If SLAP is already running in the tray, launching it again pops the Control Room window back open instead of failing on port `8080`.
+
+The **Live Ops** tab opens with a **Guided Launchpad** card confirming `SLAP v3.0 IS RUNNING`, your local and phone LAN addresses, a 4-step game-day checklist, and one-click buttons to connect RS-232 serial, run the built-in simulator, launch the 1988 Red Wings video playtest, pair a phone remote, or copy the OBS Scorebug URL.
+
+## Phone Remote Control (LAN)
+
+![SLAP Mobile LAN Remote](docs/screenshots/mobile-remote.png)
+
+Point any phone on the same Wi-Fi network at `http://<PC-LAN-IP>:8080/remote` (or click **Phone Remote** in the top bar of the Control Room and scan the offline-generated QR code). Phones visiting the root URL `/` redirect to `/remote` automatically unless you tap **Open Full Desktop Control Room**.
+
+- **SCORE Deck**: Big team-colored `+1 HOME GOAL` and `+1 AWAY GOAL` pads, scorer dropdowns synced from the active roster, `+1` / `-1` shots and goal corrections, Scorebug `ON AIR` rocker, arena horn/stinger/buzzer bar, and `2m` / `4m` / `5m` quick penalty buttons.
+- **GFX Deck**: Two-column switcher keys for Goal Fanfare, Power Play bugs, Penalty Box, Instant Replay, Game Intro, Period Summary, Three Stars, Player Card, Ticker, and `CLEAR ALL OVERLAYS`.
+- **CLOCK Deck**: Period selector (`1`, `2`, `3`, `OT`, `SO`), clock presets, manual `MM:SS` entry, simulator start/stop, and capture replay controls.
+- **TEAMS Deck**: One-tap **HOME** / **AWAY** switching from your saved SQLite team database, plus Add to Home Screen support via `/manifest.json`.
+- **Windows Firewall**: On first launch over Wi-Fi, allow SLAP on Private networks in Windows Defender Firewall so phones on the LAN can reach port `8080`.
 
 ## Archive.org Video Overlay Playtest
 
@@ -201,6 +215,59 @@ By default (`--protocol auto`), `MP70Parser` inspects frame length and `STX`/`ET
 
 Full notes and the original vendor manual live in [docs/PROTOCOL_NOTES.md](docs/PROTOCOL_NOTES.md) and [docs/MP70-DB9_protocol.pdf](docs/MP70-DB9_protocol.pdf).
 
+## Device Dataflow, Messages, and Exact Timing
+
+Every input packet and operator tap follows a deterministic path through SLAP (`src/core/app_state.rs`, `src/output/caspar.rs`, `src/web/mod.rs`):
+
+| Source -> Destination | Transport / Protocol | Exact Payload / Command | Timing & Trigger Condition |
+| --- | --- | --- | --- |
+| MP-70 Console (DB-9) -> SLAP | RS-232 (`9600 8N1`), TX-only wire | Alternating 11B `C` and 55B/57B `H` frames | Continuous ~20 to 25 frames/sec |
+| SLAP -> `/ws` (On Connect) | WebSocket JSON | `state_update`, `teams_update`, `roster_update` | Sent immediately once per client handshake |
+| SLAP -> `/ws` (On `C` Frame) | WebSocket JSON | `state_update` (clock, period, clock tenths, shot clock), `serial_frame` | Sent only when decoded time/period/shot-clock changes (~1 Hz >= 1:00; ~10 Hz < 1:00) |
+| SLAP -> `/ws` (On `H` Frame) | WebSocket JSON | `state_update`, `penalties` (with roster names), `shots` (if non-blank), `goal` (if score increased) | ~10 to 12 `H` updates/sec during game play |
+| Operator (`/remote`, Control Room) -> SLAP -> `/ws` | HTTP POST -> WS broadcast | `/api/goal`, `/api/state`, `/api/penalty`, `/api/bug/*`, `/api/horn`, `/api/overlay/*`, `/api/team-db/{id}/apply` | Immediate (`< 5 ms` LAN fan-out to all overlays, desktop tabs, and phones) |
+| SLAP -> CasparCG (`127.0.0.1:5250`) | TCP AMCP text commands | `CG <ch>-<layer> UPDATE 1 "<json>"` (every `H` frame); `INVOKE 1 "goal:HOME\|AWAY"` (on goal); `INVOKE 1 "show\|hide"` | Real-time on each `H` frame, goal event, or bug toggle |
+| SLAP -> Local Storage | SQLite + raw file stream | `slap.db` (`games`, `game_events`, `saved_teams`, `saved_players`) + `logs/serial_recording_*.bin` | Explicit game/team actions or continuous raw byte tap when Record is active |
+
+### Operator WebSocket & REST Message Matrix
+
+- **`state_update`**: Master JSON snapshot holding `game` (scores, SOG, clock, `clock_tenths`, period, active penalties, detected `protocol_variant`) plus `bug_visible`, `serial_connected`, `replay_active`, `simulator_running`, and `caspar_connected`. Every overlay (`/scorebug`, `/overlay/penalty`, `/overlay/shots`) and control surface (`/`, `/remote`) stays synced from this single event.
+- **`goal`**: Carries `team` (`home`/`away`), `team_name`, `logo`, `primary_color`, `secondary_color`, scorer `number` and `name`, `assists`, `period`, `time`, and `duration`. Fires automatically on MP-70 score jumps (with a default `#00` team goal) or immediately from the desktop / phone `+1 GOAL` pad with the selected roster player.
+- **`penalties` & `shots`**: Broadcast after `H` frames (and manual overrides) so `/overlay/penalty` and `/overlay/shots` update without waiting for page reloads. When a console leaves SOG bytes blank (`0x20`), SLAP keeps the operator's tapped SOG count intact instead of zeroing it out.
+- **`horn`**: `{ "kind": "goal" | "pp" | "buzzer" }`, letting a Control Room or phone tap trigger audio stingers across connected browser tabs when SFX is enabled.
+
+## Connection Methods and Inline MITM Analysis
+
+### Ways to Wire and Control SLAP
+
+1. **Direct USB-to-RS-232 Null-Modem (Standard Rink Setup)**: MP-70 DB-9 -> null-modem adapter -> USB-serial cable -> Windows laptop or Debian mini PC running SLAP (`COM3` / `/dev/ttyUSB0`).
+2. **Ethernet / Cat6 Serial Server (`ser2net`, Moxa, StarTech)**: Plug a serial-to-Ethernet adapter at the scorer's table (`ser2net` on a Raspberry Pi or Debian box is built right into Linux) so a broadcast workstation or OBS rig up in the press box reads the scoreboard over rink Ethernet/Wi-Fi.
+3. **Wi-Fi Microcontroller Bridge (`ESP32 + MAX3232`)**: Battery/USB-powered wireless RS-232 sender taped behind the scorer console when running cables across a rink concourse is not allowed.
+4. **Phone / Tablet LAN Remote (`/remote`)**: Parent volunteer stands at glass level or stays in the scorekeeper booth running goals, scorers, shots, overlays, and horns from their phone over rink Wi-Fi while the main laptop runs OBS cleanly backstage.
+5. **OBS Studio Scene & Relay Triggers (`obs-websocket` v5, default port `4455`)**: SLAP overlays run as clean `1920x1080` Browser Sources in OBS today; adding outbound `obs-websocket` automation lets a goal event auto-save an OBS Replay Buffer highlight clip.
+6. **Multi-Rink / Press-Box Hubs**: Two-to-four small Debian SBCs (one per rink sheet) pushing WebSocket/HTTP telemetry to one central broadcast desk or tournament lobby wall display.
+
+### Can You MITM the MP-70 / SLAP System? Does It Make Sense?
+
+Yes, inline serial MITM (man-in-the-middle pass-through on the RS-232 telemetry line) makes real engineering sense in **four specific scenarios**, with one hard hardware limit:
+
+| Scenario | How Inline MITM Works | Verdict |
+| --- | --- | --- |
+| **1. Active Tap / Splitter Next to LiveBarn or Arena Gear** | Passive DB-9 Y-cables drag down RS-232 voltage levels or risk grounding issues when two receivers share one MP-70 DB-9 jack. Reading TX on Port A and actively re-transmitting clean frames out Port B drives both SLAP and a second system safely. | **Makes a lot of sense** |
+| **2. Firmware Dialect Bridge (`57B` <-> `55B`)** | Newer `Ver. 3.08e+` consoles output `57-byte` `H` packets that break older `55-byte` receivers (which expect no extra `'2'` bytes). An inline pass-through translates live `57B` frames into exact `55B` frames on TX Port B. | **High value for legacy displays** |
+| **3. Enriching Blank Console Fields Downstream** | Most rinks leave team names and Shots on Goal blank on the MP-70 console (`spaces`). A MITM node can splice team names and phone-tapped SOG into outbound `H` frames so downstream TV hardware gets complete stats. | **Practical on mixed rigs** |
+| **4. Bench Hardware Emulator** | Playing a real capture (`.log` / `.bin`) out a physical TX serial port at `9600 8N1` lets you test hardware scorebug boxes or external CG gear on your workbench without an actual MP-70. | **Great for testing** |
+| **Controlling the Arena Wall Board / Clock?** | The DB-9 serial port on an MP-70 is telemetry **output**. The overhead arena scoreboard and game horn run off the separate **1/4-inch differential BCD jacks**. | **Cannot MITM wall board via DB-9** |
+
+## Real-World Use Cases
+
+- **Youth & Minor Hockey Parent Streams (Phone Remote + OBS)**: One parent sets up a tripod/laptop on private Wi-Fi running OBS with `/scorebug` + `/overlay/goal`, scans the `/remote` QR code on their phone, and taps scorer names, shots, and goal splashes from behind the glass without touching a mouse.
+- **High School, Junior & College Press-Box Broadcasts**: Direct RS-232 capture over `9600 8N1` plus CasparCG TCP `5250` AMCP output for live SDI key/fill switchers (`11B` `C` tenths accuracy under 1:00 and automatic `27`-score support).
+- **Arena Lobby & Concourse Scoreboard TVs**: Point any kiosk browser or Raspberry Pi Chromium kiosk mode at `/scorebug` or `/overlay/shots` over LAN to mirror rink scores in the lobby.
+- **Dual-System Rink Coexistence**: Feed OBS overlays locally while passing RS-232 telemetry cleanly alongside existing rink cameras or building TVs.
+- **Pre-Game Bench Testing & Training**: Train new volunteers at home using **Video Playtest** (`1988 Red Wings` or `1980 Miracle on Ice` on Archive.org) or the `tests/fixtures/` replay deck before game day.
+- **Team & Season Record Keeping**: Keep reusable team colors, crests, rosters, and game event logs (`goals`, `penalties`, `season leaders`) inside one portable SQLite file (`slap.db`).
+
 ## Quick Start (CLI Flags)
 
 | Flag | Default | Description |
@@ -252,6 +319,7 @@ Point transparent Browser Sources (`1920x1080`) at `http://localhost:8080` (or i
 | Replay Bug | `/overlay/replay` | Top-right instant replay pill |
 | Ticker | `/overlay/ticker` | Bottom league/arena news crawl |
 | Video Playtest | `/playtest` | Full-window Archive.org composite overlay player |
+| Phone Remote | `/remote` (or `/m`) | Handheld mobile LAN remote switcher & score pad |
 
 ## Running Tests
 

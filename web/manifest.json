@@ -1,0 +1,23 @@
+{
+  "name": "SLAP Phone Remote",
+  "short_name": "SLAP Remote",
+  "description": "Mobile LAN remote control for SLAP hockey scoreboard overlays.",
+  "start_url": "/remote",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#04101e",
+  "theme_color": "#04101e",
+  "icons": [
+    {
+      "src": "/img/favicon.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    },
+    {
+      "src": "/img/SLAP_tray.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    }
+  ]
+}
