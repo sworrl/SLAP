@@ -361,7 +361,8 @@ mod win {
                 let copy_len = tip_w.len().min(nid.szTip.len());
                 nid.szTip[..copy_len].copy_from_slice(&tip_w[..copy_len]);
 
-                let info_title = to_wide("SLAP v3.0 Running");
+                let info_title_s = format!("SLAP v{} Running", env!("CARGO_PKG_VERSION"));
+                let info_title = to_wide(&info_title_s);
                 let it_len = info_title.len().min(nid.szInfoTitle.len());
                 nid.szInfoTitle[..it_len].copy_from_slice(&info_title[..it_len]);
 

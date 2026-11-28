@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Idempotent zero-experience build, deploy, package, diagnostics, and uninstall script for SLAP v3.0.
+    Idempotent zero-experience build, deploy, package, diagnostics, and uninstall script for SLAP v3.1.
 .EXAMPLE
     .\slap-manage.ps1 -Action install
     .\slap-manage.ps1 -Action package
@@ -23,7 +23,7 @@ $InstalledExe = Join-Path $InstallDir "slap.exe"
 $DataDir = Join-Path $env:LOCALAPPDATA "slap"
 $ObsExe = Join-Path $env:LOCALAPPDATA "Programs\OBS-Studio\bin\64bit\obs64.exe"
 $ObsScenesDir = Join-Path $env:APPDATA "obs-studio\basic\scenes"
-$Version = "3.0.0"
+$Version = "3.1.0"
 
 function Refresh-SessionPath {
     $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"

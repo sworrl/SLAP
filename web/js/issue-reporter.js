@@ -93,7 +93,7 @@
 
             fctx.fillStyle = "#ffffff";
             fctx.font = "bold 28px Segoe UI, sans-serif";
-            fctx.fillText("SLAP v3.0 Visual Diagnostic Snapshot", 38, 68);
+            fctx.fillText("SLAP v3.1 Visual Diagnostic Snapshot", 38, 68);
 
             fctx.fillStyle = "#7dd3fc";
             fctx.font = "16px monospace";
