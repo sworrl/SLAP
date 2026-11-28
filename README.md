@@ -2,23 +2,54 @@
 
 It's been a while.. our skills have increased since the old Python/Flask build, so we went ahead and rewrote the whole thing in Rust.
 
-SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controller and drives HTML broadcast graphics over WebSockets, plus optional CasparCG AMCP output. Everything now builds into a single native executable (`slap.exe` on Windows) with a Liquid Glass / Frutiger Aero WebUI control room, team-colored animations, a reusable SQLite team and player library, an Archive.org historic game video overlay playtest stage, and a Windows system tray app mode.
+SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controller and drives HTML broadcast graphics over WebSockets, plus optional CasparCG AMCP output. Everything compiles into a single self-contained executable (`slap.exe` on Windows) with all web pages, overlays, team logos, historic game playtests, and sample captures baked right inside. You can double-click `slap.exe` by itself in your `Downloads` folder and it works out of the box, or clone the repo and run `SLAP-Setup.bat`.
+
+## Install and Download
+
+### Option A: Single Standalone `slap.exe` (Zero Install)
+
+1. Grab `slap.exe` (or `SLAP-v3.0.0-win64.zip`) from [GitHub Releases](https://github.com/sworrl/SLAP/releases).
+2. Double-click `slap.exe` anywhere on your computer.
+3. On double-click, Windows hides the console window, puts the fiery-puck icon in your system tray, and opens `http://localhost:8080` in your browser automatically. Right-click the tray icon anytime to open overlays, toggle the scorebug, start the simulator, or quit.
+
+### Option B: Build, Deploy, Update, and Uninstall From Source (Zero Experience)
+
+If you cloned or downloaded the source repo and want a local desktop install + shortcuts + OBS scene setup:
+
+1. Double-click `SLAP-Setup.bat` in the repo root (or run `.\slap-manage.ps1` in PowerShell).
+2. The script is idempotent (safe to re-run anytime): if Rust is not installed yet, it installs `rustup` automatically, runs `cargo test`, builds `target\release\slap.exe`, installs `slap.exe` to `%LOCALAPPDATA%\Programs\SLAP`, configures your Desktop/Start Menu shortcuts and OBS `SLAP_Broadcast` scene collection, and adds `slap` to your user `PATH`.
+
+Direct CLI actions:
+
+```powershell
+.\slap-manage.ps1 -Action install           # Build from source + install + shortcuts + OBS scene
+.\slap-manage.ps1 -Action install -WithOBS  # Same, plus portable OBS Studio 33.0.3 (no admin prompt)
+.\slap-manage.ps1 -Action update            # Git pull, re-test, rebuild, redeploy cleanly
+.\slap-manage.ps1 -Action package           # Build dist\slap.exe, dist\SLAP-v3.0.0-win64.zip, SHA256SUMS.txt
+.\slap-manage.ps1 -Action doctor            # Check Rust, installed exe hash, OBS scene, DB, and COM ports
+.\slap-manage.ps1 -Action uninstall         # Remove exe, shortcuts, PATH entry (keeps saved teams DB unless -PurgeData)
+```
 
 ## Live Control Room
 
 ![SLAP Live Control Room](docs/screenshots/dashboard-live.png)
 
-The Live Ops tab gives you a preview stage of whatever overlay is on air, team-colored scoreboard telemetry synced from the MP-70 wire, scorer selection from the loaded roster, manual score/clock/penalty overrides, serial port and firmware selection, and a capture file replay deck.
+The **Live Ops** tab gives you a preview stage of whatever overlay is on air, team-colored scoreboard telemetry synced from the MP-70 wire, a scorer picker populated from the active roster, manual score/clock/penalty overrides, serial port and firmware selection, and a capture file replay deck so you can test games off a real scoreboard log without standing at the rink.
 
 ## Archive.org Video Overlay Playtest
 
 ![SLAP Video Overlay Playtest](docs/screenshots/video-playtest.png)
 
-Open the **Video Playtest** tab (or click **Playtest: 1988 Red Wings** on Live Ops) to test all broadcast overlays directly over real Archive.org hockey footage out of the box, including the 1988 Red Wings vs Blues Game 5 third period (`DET 4 - STL 3`) and the 1980 Miracle on Ice (`USA 4 - URS 3`). Selecting a preset loads team colors, crests, and real rosters, provides one-click chapter jumps to key goals and the final minute, and feeds generated 11-byte `C` and 57-byte `H` MP-70 packets through the live parser synced to video playback time.
+Open the **Video Playtest** tab (or click **Playtest: 1988 Red Wings** on **Live Ops**) to test every overlay directly on top of real Archive.org hockey footage out of the box:
+
+- **1988 Red Wings vs Blues (Game 5, 3rd Period)**: April 27, 1988 at Joe Louis Arena (WKBD TV-50 broadcast, `DET 4 - STL 3`), with synced chapter jumps to Bozek's 3-2 goal, Chabot's 3-3 tie, Tim Higgins's 2:25 game winner, and the final minute tenths countdown.
+- **1980 Miracle on Ice (USA vs USSR)**: February 22, 1980 Lake Placid ABC broadcast (`USA 4 - URS 3`).
+
+Loading a playtest automatically applies team colors, crests, and real rosters, then feeds generated 11-byte `C` and 57-byte `H` MP-70 frames synced to video playback time (`-5s`/`+5s` offset nudge included).
 
 ## Reusable Team and Roster Database
 
-Under **Teams & Database**, saved clubs live in SQLite (`saved_teams` and `saved_players`) so once you enter team names, primary/secondary colors, crests, and player numbers/names, you can drop any team into `Home` or `Away` with one click. Player names and team colors automatically flow into goal splashes, penalty box cards, power-play bars, lower thirds, and three-star graphics.
+Under **Teams & Database**, teams and rosters persist in SQLite (`%LOCALAPPDATA%\slap\slap.db` in `saved_teams` and `saved_players`). Save any club once with its full name, 3-letter tag, crest upload, primary/secondary colors, and jersey roster, then click **Set Home** or **Set Away** before puck drop. Goal splashes, penalty boxes, lower thirds, and three stars pull those saved player names, logos, and colors automatically.
 
 ## Broadcast Graphics
 
@@ -26,13 +57,13 @@ Under **Teams & Database**, saved clubs live in SQLite (`saved_teams` and `saved
 
 ![SLAP Live Scorebug](docs/screenshots/scorebug-live.png)
 
-Shows period, tenths-capable clock under a minute, team crests and colors, scores, shots on goal, and an animated power-play bar that pulls the penalized jersey numbers straight from the controller.
+Shows period, final-minute tenths clock, team crests and glass color fills, scores, shots on goal, and an advantaged-team power-play pill listing penalized jersey numbers.
 
 ### Goal Celebration Splash
 
 ![SLAP Goal Celebration Splash](docs/screenshots/goal-fanfare.png)
 
-Fires automatically when a team score ticks up (from live serial, replay, or manual control) with particle sparks, goal-light strobe, scorer banner, and optional WebAudio horn + crowd noise.
+Fires automatically when a score increases from live MP-70 packets, capture replay, video playtest, or manual controls, tinted dynamically to the scoring club's colors with Canvas sparks/bubbles, spinning beacon rays, scorer card, and optional WebAudio goal horn.
 
 ### Overlay Manager
 
@@ -42,124 +73,167 @@ Fires automatically when a team score ticks up (from live serial, replay, or man
 
 ![SLAP Protocol Lab](docs/screenshots/protocol-lab.png)
 
-Shows live frames-per-second as a sparkline, raw hex and ASCII off the wire, decoded frame history, `.bin` capture recording, and a byte-by-byte breakdown for both 11-byte clock frames and `H` hockey frames.
+Shows real-time frames-per-second sparkline, raw hex and ASCII off the wire, decoded frame history, `.bin` raw stream recording, and a color-coded byte-by-byte breakdown of both `C` clock frames and `H` hockey frames.
 
-## Fair-Play MP-70 Protocol Support
+## Fair-Play MP-70 Serial Protocol Breakdown
 
-Live captures from two different MP-70 units (plus the official Fair-Play Ver. 3.08d PDF) showed two slightly different `H` frame lengths over 9600 8N1 RS-232:
+### Physical Interface and Serial Settings
 
-- **11-byte Clock (`C`) frame**: Identical across units (`STX 'C' MM SS T P SC ETX`), giving minutes, seconds, final-minute tenths, period (`1-3`, `OT`), and shot clock.
-- **57-byte Hockey (`H`) frame (Ver. 3.08e+ live capture)**: 27 bytes per side (`10B` team name, `2B` score, `2B` SOG, two `6B` penalty slots as `#` + `MM` + `SS`, and `1B` extra byte per half).
-- **55-byte Hockey (`H`) frame (Ver. 3.08d PDF Table 10 / older capture)**: Same field structure at 26 bytes per side without the trailing extra byte.
+A Fair-Play MP-70 / MP-50 console outputs live data on two separate connectors:
 
-By default (`auto`), SLAP probes incoming frames and locks on after 3 matching `H` packets. Operators at the rink never need to run a power-on console key combo just to check what firmware a box is running. If a serial line is noisy or you want to pin one format during bench testing, you can override it anytime via the **Protocol Variant Selector** dropdown in Live Ops or with `--protocol`.
+1. **Scoreboard Driver Jacks (1/4-inch)**: Differential pulse-width BCD signals for the physical arena digits.
+2. **RS-232 Telemetry Port (DB-9 Male)**: Continuous, unprompted ASCII packets framed with `STX` and `ETX`. This is the port SLAP reads through a standard null-modem RS-232 to USB adapter.
 
-Full byte offsets and test notes live in [docs/PROTOCOL_NOTES.md](docs/PROTOCOL_NOTES.md) and [docs/MP70-DB9_protocol.pdf](docs/MP70-DB9_protocol.pdf).
+| Parameter | Setting | Notes |
+| --- | --- | --- |
+| Baud rate | `9600` (standard) | Older configurations occasionally run `19200` |
+| Framing | `8N1` (8 data, no parity, 1 stop) | No hardware or software flow control |
+| Console setting | ProLine (`VIDEO CHAR? = NO`) | Use `YES` only for plain-text VCG fallback |
+| Packet cadence | ~20 to 25 frames/sec combined | Controller broadcasts alternating `H` and `C` frames continuously |
 
-## Windows App Icon, Metadata, and Tray Mode
+### Framing and Sport Tags
 
-Building on Windows embeds full PE version metadata, a multi-resolution EXE icon (`assets/slap.ico`), and a simplified lower-detail tray icon (`assets/slap_tray.ico`) trimmed down from the main artwork so it stays readable at `16x16` next to the clock. Note that `slap.exe` is NOT Authenticode/VeriSign signed, so Windows SmartScreen may ask once on first run from a download.
+Every ProLine packet follows one wire envelope:
 
-- By default on Windows, `slap.exe` runs with a tray icon so you can double-click to open the Control Room or right-click to toggle the scorebug, simulator, test goal fanfare, or quit cleanly.
-- Pass `--tray` to hide the console window and stay strictly in the system tray.
-- Pass `--no-tray` for headless servers or automated scripts.
-
-## Quick Start
-
-### Prerequisites
-
-- Rust toolchain (`cargo` and `rustc`)
-- On Windows GNU target, `windres.exe` on `PATH` (included with WinLibs / MinGW-w64)
-
-### Build
-
-```bash
-cargo build --release
+```text
+0x02 (STX) + <Tag Byte> + <Fixed ASCII Payload> + 0x03 (ETX)
 ```
 
-That outputs `target/release/slap.exe` on Windows or `target/release/slap` on Linux/macOS.
+SLAP's stream extractor handles partial USB reads, garbage noise between packets, and **nested-STX resync** (if a truncated packet starts a new `0x02` before the previous `0x03`, the buffer snaps directly to the newer `STX`). In hockey mode two packet tags appear on the wire:
 
-### Test Against Real Capture Data (No Console Required)
+| Tag (`packet[1]`) | Purpose | Total Wire Length | Notes |
+| --- | --- | --- | --- |
+| `C` (`0x43`) | Game Clock and Period | `11 bytes` | Shared across all MP-70 firmware revisions tested |
+| `H` (`0x48`) | Hockey Scores, SOG, Penalties | `55 bytes` or `57 bytes` | Depends on console firmware (`Ver. 3.08d` vs `Ver. 3.08e+`) |
 
-```bash
-./target/release/slap --no-caspar --replay tests/fixtures/mp70_57byte_live.log
+*(Note: Trans-Lux's official `MP70-DB9_protocol.pdf` also documents tags `A`/`T` Baseball, `B`/`S` Basketball, `F` Football, `L` Lacrosse, `R` Soccer, `V`/`Y` Volleyball, and `W`/`G` Wrestling.)*
+
+### Game Clock Frame (`C` Frame, 11 Bytes Exact)
+
+Identical across Trans-Lux `MP70-DB9_protocol.pdf` Table 9, the Feb 16, 2026 rink capture, and the Sept 3, 2026 rink capture:
+
+| Offset | Len | Field | Format & Wire Behavior |
+| --- | --- | --- | --- |
+| `[0]` | 1 | `STX` | Always `0x02` |
+| `[1]` | 1 | Frame Type | `'C'` (`0x43`) |
+| `[2..4]` | 2 | Minutes | Right-justified ASCII (`'10'`, `' 9'`, or `'  '` under 1 min) |
+| `[4..6]` | 2 | Seconds | `'00'` through `'59'` |
+| `[6]` | 1 | Tenths | Space `' '` when clock >= 1:00; `'0'`-`'9'` under 1:00 |
+| `[7]` | 1 | Period | `'1'`, `'2'`, `'3'`, `'O'` (Overtime), etc. |
+| `[8..10]` | 2 | Shot Clock / Aux | Unused in hockey (`'60'` on Feb unit, `'10'` on Sept unit) |
+| `[10]` | 1 | `ETX` | Always `0x03` |
+
+Wire examples decoded:
+- `02 43 31 30 30 30 20 31 31 30 03` (`"C1000 110"`): `10:00`, Period `1`, SC `10`
+- `02 43 20 39 35 39 20 31 31 30 03` (`"C 959 110"`): `9:59`, Period `1`, SC `10`
+- `02 43 20 20 34 35 33 32 31 30 03` (`"C  453210"`): `0:45.3` (tenths active), Period `2`
+- `02 43 20 37 35 36 20 32 36 30 03` (`"C 756 260"`): `7:56`, Period `2`, SC `60`
+
+Critical detail: Hockey `H` frames do **not** contain the period byte. SLAP reads Period exclusively from `C` frame byte `[7]`.
+
+### Hockey State Frame (`H` Frame): 55-Byte vs 57-Byte Comparison
+
+Comparing the official vendor PDF (`Ver. 3.08d` Table 10) and Feb 2026 capture against the Sept 2026 live rink unit (`Ver. 3.08e+` ProLine) shows mirrored Home and Visitor halves (`26 bytes` per half vs `27 bytes` per half). The 57-byte unit appends 1 extra byte (`'2'`) at the end of each side's half (`[28]` Home, `[55]` Visitor):
+
+| Field | Width | 55B Home | 55B Visitor | 57B Home | 57B Visitor | Encoding Details |
+| --- | --- | --- | --- | --- | --- | --- |
+| Framing / Tag | 2 | `[0..2]` | `[0..2]` | `[0..2]` | `[0..2]` | `0x02` (`STX`), `'H'` (`0x48`) |
+| Team Name | 10 | `[2..12]` | `[28..38]` | `[2..12]` | `[29..39]` | Blank spaces unless programmed on console |
+| Score | 2 | `[12..14]` | `[38..40]` | `[12..14]` | `[39..41]` | Right-justified (`' 0'`..`'27'`..`'99'`) |
+| Shots on Goal | 2 | `[14..16]` | `[40..42]` | `[14..16]` | `[41..43]` | Spaces if console operator leaves SOG blank |
+| Penalty 1 Player `#` | 2 | `[16..18]` | `[42..44]` | `[16..18]` | `[43..45]` | Right-justified jersey (`'79'`, `' 9'`) |
+| Penalty 1 Minutes | 2 | `[18..20]` | `[44..46]` | `[18..20]` | `[45..47]` | Space-padded (`' 0'`, `' 1'`, `'10'`) |
+| Penalty 1 Seconds | 2 | `[20..22]` | `[46..48]` | `[20..22]` | `[47..49]` | Zero-padded (`'00'`..`'59'`) |
+| Penalty 2 Player `#` | 2 | `[22..24]` | `[48..50]` | `[22..24]` | `[49..51]` | Touches Pen 1 Sec with NO delimiter |
+| Penalty 2 Minutes | 2 | `[24..26]` | `[50..52]` | `[24..26]` | `[51..53]` | Space-padded |
+| Penalty 2 Seconds | 2 | `[26..28]` | `[52..54]` | `[26..28]` | `[53..55]` | Zero-padded (`'00'`..`'59'`) |
+| Extra Flag Byte | 1 | none | none | `[28]` | `[55]` | Constant `'2'` (`0x32`) on Sept 2026 unit |
+| `ETX` | 1 | `[54]` | `[54]` | `[56]` | `[56]` | `0x03` |
+
+### Decoding Rules and Real Hardware Quirks Verified on the Wire
+
+- **No Whitespace Splitting**: When both penalty slots on one side are active, Pen 1 Seconds (`[20..22]`) runs straight into Pen 2 Player `#` (`[22..24]`) with zero delimiter byte. Always slice by exact offset, never `split_whitespace()`.
+- **10-Minute Misconducts**: Penalty time is `2B` space-padded minutes + `2B` seconds (`' 100'` = `1:00`, `'1000'` = `10:00`). Both minute characters must be parsed cleanly.
+- **Uncompacted Slot 2 Persistence**: When Penalty Slot 1 expires while Slot 2 is still counting down, the MP-70 clears Slot 1 (`[16..22]`) to spaces and leaves Slot 2 sitting in `[22..28]` rather than shifting it up.
+- **Blank SOG Preservation**: Many rinks do not wire or key in Shots on Goal on the console, leaving bytes `[14..16]` and `[41..43]` as spaces (`0x20`). SLAP preserves manual SOG clicks in the WebUI whenever console SOG bytes are blank instead of overwriting them with `0`.
+- **Two-Digit Scores**: Verified up to `27` and `13` (`"27"`, `"13"` across both digits) on live capture frames.
+
+#### Real 57-Byte Captured Frame Breakdown
+
+Sample ASCII from `tests/fixtures/mp70_57byte_live.log` (Home `27`, Away `13`, Home Slot 1 `#93 1:07`, Home Slot 2 `#24 1:30`):
+
+```text
+[0..2]   0x02 'H'          Frame start + Hockey tag
+[2..12]  "          "      Home Name (blank)
+[12..14] "27"              Home Score = 27
+[14..16] "  "              Home SOG (blank -> preserve WebUI SOG)
+[16..22] "93 107"          Home Pen 1: #93, " 1" min "07" sec -> 1:07
+[22..28] "24 130"          Home Pen 2: #24, " 1" min "30" sec -> 1:30 (no delimiter between "07" and "24")
+[28]     "2"               Home Extra Byte
+[29..39] "          "      Visitor Name (blank)
+[39..41] "13"              Visitor Score = 13
+[41..55] "              "  Visitor SOG + Pen 1 + Pen 2 (blank)
+[55]     "2"               Visitor Extra Byte
+[56]     0x03              ETX
 ```
 
-Open `http://localhost:8080` (or pick a port with `--port 9876`). From the **Capture File Replay Deck** you can also swap fixtures (`mp70_57byte_live.log`, `mp70_55byte_live.log`), upload `.log`/`.bin` files, jump straight to scoring/penalty action, pause, seek, or speed up playback (`0.5x` to `10x`).
+### Auto-Detection vs Manual Protocol Mode
 
-### Run With the Built-in Simulator
+By default (`--protocol auto`), `MP70Parser` inspects frame length and `STX`/`ETX` bounds (`57B` vs `55B` vs `>=80B` legacy) and locks onto the detected strategy after 3 matching `H` packets. Rink operators never need to memorize a power-on key combination to check controller firmware. If you want to force a layout on the bench, pick `mp70_hockey_57`, `mp70_hockey_55`, `mp70_legacy_80`, or `ascii` in the **Protocol Variant Selector** dropdown or `--protocol`.
 
-```bash
-./target/release/slap --no-caspar --simulate
-```
+Full notes and the original vendor manual live in [docs/PROTOCOL_NOTES.md](docs/PROTOCOL_NOTES.md) and [docs/MP70-DB9_protocol.pdf](docs/MP70-DB9_protocol.pdf).
 
-### Run Live on an MP-70 Scoreboard
-
-```bash
-./target/release/slap --serial COM3 --baud 9600 --protocol auto
-```
-
-On Linux, swap `COM3` for `/dev/ttyUSB0` or `/dev/ttyS0`.
-
-### CLI Options
+## Quick Start (CLI Flags)
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `-c, --config <FILE>` | `config/default.json` | JSON config file |
+| `-c, --config <FILE>` | embedded `default.json` | JSON config override |
 | `-p, --port <PORT>` | `8080` | Web server port |
 | `--host <HOST>` | `0.0.0.0` | Web server bind address |
-| `--serial <PORT>` | `COM3` / `/dev/ttyUSB0` | RS-232 serial port |
+| `--serial <PORT>` | `COM3` / `/dev/ttyUSB0` | RS-232 serial device |
 | `--baud <RATE>` | `9600` | Serial baud rate |
 | `--protocol <MODE>` | `auto` | `auto`, `mp70_hockey_57`, `mp70_hockey_55`, `mp70_legacy_80`, `ascii` |
 | `--replay <FILE>` | none | Replay a `.log` hex dump or raw `.bin` capture on startup |
-| `--replay-speed <MULT>` | `1.0` | Initial replay speed multiplier |
+| `--replay-speed <MULT>` | `1.0` | Initial replay playback speed multiplier |
 | `-s, --simulate` | `false` | Emit synthetic MP-70 `C` and 57-byte `H` packets on startup |
-| `--no-caspar` | `false` | Skip CasparCG AMCP socket connect on startup |
-| `--tray` | `false` | Hide console window and run in Windows tray app mode |
-| `--no-tray` | `false` | Disable Windows tray icon (headless mode) |
+| `--no-caspar` | `false` | Skip CasparCG AMCP socket connection |
+| `--tray` | auto on double-click | Hide console window and run in system tray mode |
+| `--no-tray` | `false` | Disable Windows tray icon (headless servers) |
+| `--open` / `--no-open` | auto on double-click | Force or suppress auto-opening `http://127.0.0.1:<port>` |
 | `-d, --debug` | `false` | Verbose debug logging |
+
+Examples:
+
+```powershell
+# Standalone single-EXE built-in simulator + auto browser:
+.\slap.exe --no-caspar --simulate --open
+
+# Replay embedded or local 57-byte capture fixture:
+.\slap.exe --no-caspar --replay mp70_57byte_live.log
+
+# Rink production over RS-232:
+.\slap.exe --serial COM3 --baud 9600 --protocol auto --tray
+```
 
 ## Broadcast Overlay URLs (OBS / vMix)
 
-Point transparent Browser Sources (`1920x1080`) at any of these routes on your active SLAP port:
+Point transparent Browser Sources (`1920x1080`) at `http://localhost:8080` (or import [config/SLAP_OBS_SceneCollection.json](config/SLAP_OBS_SceneCollection.json) in OBS via **Scene Collection > Import**):
 
 | Overlay | URL | Purpose |
 | --- | --- | --- |
-| Main Scorebug | `/scorebug` (or `/overlay`) | Persistent clock, score, SOG, PP bar |
-| Goal Splash | `/overlay/goal` | Particle burst, rays, scorer banner |
-| Power Play | `/overlay/powerplay` | Man-advantage card and timer |
-| Penalty Box | `/overlay/penalty` | Active home and away penalty slots |
-| Shots on Goal | `/overlay/shots` | Side-by-side SOG counter |
-| Player Card | `/overlay/player` | Player lower third with stats |
-| Goalie Card | `/overlay/goalie` | Goalie save percentage card |
-| Game Intro | `/overlay/intro` | Pre-game matchup graphic |
-| Period Summary | `/overlay/period` | Intermission and final summary card |
+| Main Scorebug | `/scorebug` (or `/overlay`) | Persistent clock, score, SOG, PP pill |
+| Goal Splash | `/overlay/goal` | Team-colored particle burst, rays, scorer banner |
+| Power Play | `/overlay/powerplay` | Team-colored man-advantage timer card |
+| Penalty Box | `/overlay/penalty` | Active home and away penalty slots with player names |
+| Shots on Goal | `/overlay/shots` | Compact side-by-side SOG counter |
+| Player Card | `/overlay/player` | Player lower third with logo and stats |
+| Goalie Card | `/overlay/goalie` | Goalie save percentage lower third |
+| Game Intro | `/overlay/intro` | Pre-game matchup card |
+| Period Summary | `/overlay/period` | Intermission and final score summary card |
 | Three Stars | `/overlay/stars` | End-of-game three stars card |
-| Replay Bug | `/overlay/replay` | Top-right instant replay indicator |
+| Replay Bug | `/overlay/replay` | Top-right instant replay pill |
 | Ticker | `/overlay/ticker` | Bottom league/arena news crawl |
-
-## Project Layout
-
-```text
-SLAP/
-  Cargo.toml               Rust package manifest and dependencies
-  build.rs                 Compiles Windows .rc resources (icons and version info)
-  assets/                  Windows icons (slap.ico, slap_tray.ico) and .rc script
-  src/
-    main.rs                CLI entry point and runtime startup
-    tray.rs                Native Windows system tray app handler
-    config.rs              JSON config loader and team branding structs
-    parser/mp70.rs         MP-70 11B C-frame + 55B/57B/legacy/ASCII parser and auto-detector
-    serial/                RS-232 reader, .log/.bin capture replayer, simulator
-    core/                  Game state, hockey penalty/goal rules, WebSocket broadcast bus
-    db/                    SQLite persistence for games, events, and player leaders
-    output/caspar.rs       CasparCG AMCP client
-    web/mod.rs             Axum HTTP API, multipart uploads, WebSocket broadcaster
-  web/                     HTML/CSS/JS control room, 12 overlays, Canvas & WebAudio SFX
-  config/                  default.json, roster.json, teams.json
-  docs/                    Protocol notes, MP-70 vendor PDF, README screenshots
-  tests/                   Integration tests and real MP-70 hardware capture fixtures
-```
+| Video Playtest | `/playtest` | Full-window Archive.org composite overlay player |
 
 ## Running Tests
 
@@ -169,22 +243,25 @@ cargo test
 
 [tests/mp70_integration.rs](tests/mp70_integration.rs) verifies:
 
-- Real 57-byte live capture decoding (`tests/fixtures/mp70_57byte_live.log`, home `27` vs visitor `13`, uncompacted slot 2 penalties `#24` and `#54`, auto-detect lock).
-- Verified 55-byte Ver. 3.08d PDF / Feb fixture decoding (`tests/fixtures/mp70_55byte_live.log`, score `3-5`, period `3`, shot clock `60`).
-- Tenths clock formatting, nested-`STX` stream recovery, manual `ProtocolMode` overrides, `.bin` capture loading, SQLite game lifecycle CRUD, and HTTP router smoke tests.
+- Real 57-byte live capture decoding (`tests/fixtures/mp70_57byte_live.log`: Home `27` vs Visitor `13`, uncompacted Slot 2 penalties `#24` and `#54`, auto-detect lock).
+- Verified 55-byte Ver. 3.08d PDF / Feb fixture decoding (`tests/fixtures/mp70_55byte_live.log`: `3-5`, Period `3`, Shot Clock `60`).
+- Full 9,227-frame Thursday capture verification (`6,591 C`, `2,636 H`, `0 invalid`), tenths clock formatting, nested-`STX` stream recovery, and `.bin` action seeking.
+- SQLite `Database` game lifecycle and reusable `saved_teams` / `saved_players` CRUD.
+- Historic Archive.org Video Playtest MP-70 packet sync (`DET 4 - STL 3` at Tim Higgins `2090.0s` + tenths clock at `2290.5s`).
+- Standalone embedded-asset serving with an empty `root_dir` (`/` through `/docs/file/PROTOCOL_NOTES.md` and embedded fixture replay).
 
 ## Troubleshooting
 
-**No frames showing up from serial**
-- Check that you're using a null-modem RS-232 adapter between the MP-70 DB9 connector and the USB-serial dongle.
-- Confirm baud rate is `9600` (8N1, no flow control).
-- Open **Protocol Lab** and watch **Latest Raw Hex Packet** to see if bytes are arriving and whether the frame length differs.
+**No frames arriving from serial port**
+- Confirm a null-modem RS-232 adapter is between the MP-70 DB-9 port and your USB-serial cable.
+- Check baud rate is `9600` (`8N1`, no flow control).
+- Open **Protocol Lab** and watch **Latest Raw Hex Packet** to confirm bytes are arriving and verify packet length.
 
-**Status stays on INPUT: IDLE**
-- Pick a capture fixture in **Capture File Replay Deck** and click **Play** or **Jump to Action**, click **Start Sim** for fake live traffic, or select a COM/tty port and click **Connect Serial**.
+**Windows SmartScreen prompts on `slap.exe`**
+- `slap.exe` includes full file version metadata and its icon resource, though it is not Authenticode/VeriSign signed. Click **More info > Run anyway** once, or run `SLAP-Setup.bat` to compile locally from source.
 
 **CASPAR: OFF stays gray**
-- That's fine if you're using OBS Browser Sources standalone. Pass `--no-caspar` to skip AMCP startup connects.
+- SLAP works standalone with OBS Browser Sources when CasparCG is not running. Start with `--no-caspar` to skip startup AMCP connection attempts.
 
 ## License
 

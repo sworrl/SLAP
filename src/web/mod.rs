@@ -1,9 +1,10 @@
 use axum::{
+    body::Body,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         Multipart, Path as AxumPath, Query, State,
     },
-    http::StatusCode,
+    http::{header, Response, StatusCode},
     response::{Html, IntoResponse, Json},
     routing::{delete, get, post},
     Router,
@@ -15,22 +16,23 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
-use tower_http::services::ServeDir;
 
 use crate::config::TeamConfig;
 use crate::core::app_state::{save_roster_to_disk, AppState};
 use crate::core::state::{RosterPlayer, WsEvent};
+use crate::embedded::{
+    get_embedded_fixture_bytes, list_embedded_fixtures, list_embedded_logos, mime_for_path,
+    read_web_asset, user_data_dir, PROTOCOL_NOTES_MD,
+};
 use crate::parser::{PenaltySlot, ProtocolMode};
 use crate::serial::{
     apply_playtest_sync, list_serial_ports, load_all_playtests, load_playtest_by_id, pause_replay,
-    seek_replay, set_replay_speed, start_recording, start_replay, start_serial_reader,
-    start_simulator, stop_recording, stop_replay, stop_serial_reader, stop_simulator,
+    seek_replay, set_replay_speed, start_recording, start_replay, start_replay_from_bytes,
+    start_serial_reader, start_simulator, stop_recording, stop_replay, stop_serial_reader,
+    stop_simulator,
 };
 
 pub fn build_router(app: Arc<AppState>) -> Router {
-    let web_dir = app.root_dir.join("web");
-    let docs_dir = app.root_dir.join("docs");
-
     Router::new()
         .route("/", get(serve_index))
         .route("/docs", get(serve_docs_page))
@@ -125,37 +127,90 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/api/games/{id}/goal", post(api_log_goal))
         .route("/api/games/{id}/penalty", post(api_log_penalty))
         .route("/api/stats/leaders", get(api_stat_leaders))
-        // Static assets
-        .nest_service("/img", ServeDir::new(web_dir.join("img")))
-        .nest_service("/logos", ServeDir::new(web_dir.join("logos")))
-        .nest_service("/css", ServeDir::new(web_dir.join("css")))
-        .nest_service("/js", ServeDir::new(web_dir.join("js")))
-        .nest_service("/docs/file", ServeDir::new(docs_dir))
+        // Static & embedded assets
+        .route("/img/{*path}", get(serve_img_asset))
+        .route("/logos/{*path}", get(serve_logo_asset))
+        .route("/css/{*path}", get(serve_css_asset))
+        .route("/js/{*path}", get(serve_js_asset))
+        .route("/docs/file/{*path}", get(serve_doc_file))
         .layer(CorsLayer::permissive())
         .with_state(app)
 }
 
-async fn read_html(path: PathBuf) -> axum::response::Response {
-    match tokio::fs::read_to_string(&path).await {
-        Ok(content) => Html(content).into_response(),
-        Err(_) => (StatusCode::NOT_FOUND, format!("Missing file: {:?}", path)).into_response(),
+fn serve_embedded_or_disk(root_dir: &Path, rel_path: &str) -> Response<Body> {
+    match read_web_asset(root_dir, rel_path) {
+        Some((bytes, mime)) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
+            .body(Body::from(bytes))
+            .unwrap(),
+        None => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::from(format!("Missing asset: {}", rel_path)))
+            .unwrap(),
     }
 }
 
+async fn read_html_rel(app: &AppState, rel_path: &str) -> axum::response::Response {
+    match read_web_asset(&app.root_dir, rel_path) {
+        Some((bytes, _)) => Html(String::from_utf8_lossy(&bytes).to_string()).into_response(),
+        None => (StatusCode::NOT_FOUND, format!("Missing HTML page: {}", rel_path)).into_response(),
+    }
+}
+
+async fn serve_img_asset(State(app): State<Arc<AppState>>, AxumPath(path): AxumPath<String>) -> Response<Body> {
+    serve_embedded_or_disk(&app.root_dir, &format!("img/{}", path))
+}
+async fn serve_logo_asset(State(app): State<Arc<AppState>>, AxumPath(path): AxumPath<String>) -> Response<Body> {
+    serve_embedded_or_disk(&app.root_dir, &format!("logos/{}", path))
+}
+async fn serve_css_asset(State(app): State<Arc<AppState>>, AxumPath(path): AxumPath<String>) -> Response<Body> {
+    serve_embedded_or_disk(&app.root_dir, &format!("css/{}", path))
+}
+async fn serve_js_asset(State(app): State<Arc<AppState>>, AxumPath(path): AxumPath<String>) -> Response<Body> {
+    serve_embedded_or_disk(&app.root_dir, &format!("js/{}", path))
+}
+async fn serve_doc_file(State(app): State<Arc<AppState>>, AxumPath(path): AxumPath<String>) -> Response<Body> {
+    let clean = path.trim_start_matches(['/', '\\']).replace('\\', "/");
+    if !clean.is_empty() && !clean.split('/').any(|s| s == "..") {
+        let disk = app.root_dir.join("docs").join(&clean);
+        if disk.is_file() {
+            if let Ok(bytes) = tokio::fs::read(&disk).await {
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, mime_for_path(&clean))
+                    .body(Body::from(bytes))
+                    .unwrap();
+            }
+        }
+        if clean == "PROTOCOL_NOTES.md" {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .body(Body::from(PROTOCOL_NOTES_MD.as_bytes()))
+                .unwrap();
+        }
+    }
+    Response::builder()
+        .status(StatusCode::NOT_FOUND)
+        .body(Body::from("Document not found"))
+        .unwrap()
+}
+
 async fn serve_index(State(app): State<Arc<AppState>>) -> impl IntoResponse {
-    read_html(app.root_dir.join("web").join("index.html")).await
+    read_html_rel(&app, "index.html").await
 }
 
 async fn serve_docs_page(State(app): State<Arc<AppState>>) -> impl IntoResponse {
-    read_html(app.root_dir.join("web").join("docs.html")).await
+    read_html_rel(&app, "docs.html").await
 }
 
 async fn serve_scorebug(State(app): State<Arc<AppState>>) -> impl IntoResponse {
-    read_html(app.root_dir.join("web").join("scorebug.html")).await
+    read_html_rel(&app, "scorebug.html").await
 }
 
 async fn serve_playtest_page(State(app): State<Arc<AppState>>) -> impl IntoResponse {
-    read_html(app.root_dir.join("web").join("playtest.html")).await
+    read_html_rel(&app, "playtest.html").await
 }
 
 async fn serve_overlay(
@@ -169,7 +224,7 @@ async fn serve_overlay(
     if !valid.contains(&name.as_str()) {
         return (StatusCode::NOT_FOUND, Json(json!({"error": "Unknown overlay"}))).into_response();
     }
-    read_html(app.root_dir.join("web").join("overlays").join(format!("{}.html", name))).await
+    read_html_rel(&app, &format!("overlays/{}.html", name)).await
 }
 
 // ============ WebSocket ============
@@ -516,26 +571,38 @@ fn apply_team_patch(target: &mut TeamConfig, v: &Value) {
 }
 
 async fn list_logos(State(app): State<Arc<AppState>>) -> Json<Value> {
-    let dir = app.root_dir.join("web").join("logos");
-    let mut logos = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
-                if matches!(ext.to_lowercase().as_str(), "png" | "jpg" | "jpeg" | "svg" | "gif" | "webp") {
-                    if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                        logos.push(name.to_string());
+    let mut set = HashSet::new();
+    for dir in [
+        app.root_dir.join("web").join("logos"),
+        user_data_dir().join("logos"),
+    ] {
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                    if matches!(ext.to_lowercase().as_str(), "png" | "jpg" | "jpeg" | "svg" | "gif" | "webp") {
+                        if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                            set.insert(name.to_string());
+                        }
                     }
                 }
             }
         }
     }
+    for name in list_embedded_logos() {
+        set.insert(name);
+    }
+    let mut logos: Vec<String> = set.into_iter().collect();
     logos.sort();
     Json(json!({ "logos": logos }))
 }
 
 async fn upload_logo(State(app): State<Arc<AppState>>, mut multipart: Multipart) -> impl IntoResponse {
-    let dir = app.root_dir.join("web").join("logos");
+    let dir = if app.root_dir.join("web").join("index.html").is_file() {
+        app.root_dir.join("web").join("logos")
+    } else {
+        user_data_dir().join("logos")
+    };
     let _ = std::fs::create_dir_all(&dir);
     while let Ok(Some(field)) = multipart.next_field().await {
         if field.name() != Some("file") {
@@ -1025,6 +1092,11 @@ async fn api_list_replays(State(app): State<Arc<AppState>>) -> Json<Value> {
             }
         }
     }
+    for (name, size) in list_embedded_fixtures() {
+        if seen.insert(name.clone()) {
+            files.push(json!({ "id": name, "name": name, "source": "built-in", "size": size }));
+        }
+    }
     let replay = app.replay.lock().unwrap().status.clone();
     Json(json!({ "status": "ok", "files": files, "replay": replay }))
 }
@@ -1074,18 +1146,29 @@ async fn api_start_replay(State(app): State<Arc<AppState>>, Json(data): Json<Val
         .and_then(|v| v.as_str())
         .and_then(ProtocolMode::from_str_opt);
 
-    let path = match resolve_replay_path(&app, file_ref) {
-        Ok(p) => p,
-        Err(e) => return (StatusCode::NOT_FOUND, Json(json!({"error": e}))).into_response(),
-    };
-
-    stop_serial_reader(&app);
-    stop_simulator(&app);
-
-    match start_replay(app, &path, speed, loop_rep, jump, paused, proto) {
-        Ok(st) => Json(json!({ "status": "ok", "replay": st })).into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
+    if let Ok(path) = resolve_replay_path(&app, file_ref) {
+        stop_serial_reader(&app);
+        stop_simulator(&app);
+        return match start_replay(app, &path, speed, loop_rep, jump, paused, proto) {
+            Ok(st) => Json(json!({ "status": "ok", "replay": st })).into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
+        };
     }
+
+    if let Some(raw) = get_embedded_fixture_bytes(file_ref) {
+        let name = Path::new(file_ref)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "capture.log".to_string());
+        stop_serial_reader(&app);
+        stop_simulator(&app);
+        return match start_replay_from_bytes(app, name, raw, speed, loop_rep, jump, paused, proto) {
+            Ok(st) => Json(json!({ "status": "ok", "replay": st })).into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
+        };
+    }
+
+    (StatusCode::NOT_FOUND, Json(json!({"error": format!("Capture file not found: {}", file_ref)}))).into_response()
 }
 
 async fn api_pause_replay(State(app): State<Arc<AppState>>, Json(data): Json<Value>) -> Json<Value> {
@@ -1322,6 +1405,7 @@ async fn api_system_status(State(app): State<Arc<AppState>>) -> Json<Value> {
 async fn api_list_docs(State(app): State<Arc<AppState>>) -> Json<Value> {
     let dir = app.root_dir.join("docs");
     let mut docs = Vec::new();
+    let mut seen = HashSet::new();
     if let Ok(entries) = std::fs::read_dir(&dir) {
         let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
         paths.sort();
@@ -1336,6 +1420,7 @@ async fn api_list_docs(State(app): State<Arc<AppState>>) -> Json<Value> {
             let fname = p.file_name().unwrap().to_string_lossy().to_string();
             let stem = p.file_stem().unwrap().to_string_lossy().replace(['_', '-'], " ");
             let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            seen.insert(fname.clone());
             docs.push(json!({
                 "name": stem,
                 "filename": fname,
@@ -1344,6 +1429,15 @@ async fn api_list_docs(State(app): State<Arc<AppState>>) -> Json<Value> {
                 "url": format!("/docs/file/{}", fname),
             }));
         }
+    }
+    if seen.insert("PROTOCOL_NOTES.md".to_string()) {
+        docs.push(json!({
+            "name": "PROTOCOL NOTES",
+            "filename": "PROTOCOL_NOTES.md",
+            "type": "md",
+            "size": PROTOCOL_NOTES_MD.len(),
+            "url": "/docs/file/PROTOCOL_NOTES.md",
+        }));
     }
     Json(json!({ "status": "ok", "docs": docs }))
 }

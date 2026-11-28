@@ -59,15 +59,14 @@ fn before_size_paren(s: &str) -> bool {
     s.starts_with('(')
 }
 
-pub fn load_capture_frames(path: &Path) -> Result<Vec<(f64, Vec<u8>)>, String> {
-    let raw = std::fs::read(path).map_err(|e| format!("Failed to read capture {:?}: {}", path, e))?;
+pub fn load_capture_frames_from_bytes(raw: &[u8]) -> Vec<(f64, Vec<u8>)> {
     let head_len = raw.len().min(2048);
     let head = String::from_utf8_lossy(&raw[..head_len]);
     let is_hex_log = head.lines().any(|l| parse_sniff_line(l).is_some());
 
     let mut frames = Vec::new();
     if is_hex_log {
-        let text = String::from_utf8_lossy(&raw);
+        let text = String::from_utf8_lossy(raw);
         let mut buf: Vec<u8> = Vec::new();
         let mut base_ts: Option<f64> = None;
 
@@ -81,7 +80,7 @@ pub fn load_capture_frames(path: &Path) -> Result<Vec<(f64, Vec<u8>)>, String> {
             extract_stx_etx_timed(&mut buf, rel_t, &mut frames);
         }
     } else {
-        let mut buf = raw;
+        let mut buf = raw.to_vec();
         let mut t = 0.0f64;
         while let Some(stx) = buf.iter().position(|&b| b == STX) {
             if stx > 0 {
@@ -100,8 +99,12 @@ pub fn load_capture_frames(path: &Path) -> Result<Vec<(f64, Vec<u8>)>, String> {
             t += 0.05;
         }
     }
+    frames
+}
 
-    Ok(frames)
+pub fn load_capture_frames(path: &Path) -> Result<Vec<(f64, Vec<u8>)>, String> {
+    let raw = std::fs::read(path).map_err(|e| format!("Failed to read capture {:?}: {}", path, e))?;
+    Ok(load_capture_frames_from_bytes(&raw))
 }
 
 fn extract_stx_etx_timed(buf: &mut Vec<u8>, rel_t: f64, out: &mut Vec<(f64, Vec<u8>)>) {
@@ -178,19 +181,50 @@ pub fn start_replay(
     paused: bool,
     protocol_mode: Option<ProtocolMode>,
 ) -> Result<ReplayStatus, String> {
-    stop_replay(&app);
-
     let frames = load_capture_frames(filepath)?;
     if frames.is_empty() {
         return Err(format!("No STX/ETX frames found in {:?}", filepath));
     }
-
-    let total = frames.len();
-    let clamped_speed = speed.clamp(0.25, 50.0);
     let filename = filepath
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "capture".to_string());
+    start_replay_frames(app, filename, frames, speed, loop_replay, jump_to_action, paused, protocol_mode)
+}
+
+pub fn start_replay_from_bytes(
+    app: Arc<AppState>,
+    filename: impl Into<String>,
+    raw: &[u8],
+    speed: f64,
+    loop_replay: bool,
+    jump_to_action: bool,
+    paused: bool,
+    protocol_mode: Option<ProtocolMode>,
+) -> Result<ReplayStatus, String> {
+    let name = filename.into();
+    let frames = load_capture_frames_from_bytes(raw);
+    if frames.is_empty() {
+        return Err(format!("No STX/ETX frames found in {}", name));
+    }
+    start_replay_frames(app, name, frames, speed, loop_replay, jump_to_action, paused, protocol_mode)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn start_replay_frames(
+    app: Arc<AppState>,
+    filename: String,
+    frames: Vec<(f64, Vec<u8>)>,
+    speed: f64,
+    loop_replay: bool,
+    jump_to_action: bool,
+    paused: bool,
+    protocol_mode: Option<ProtocolMode>,
+) -> Result<ReplayStatus, String> {
+    stop_replay(&app);
+
+    let total = frames.len();
+    let clamped_speed = speed.clamp(0.25, 50.0);
 
     {
         let mut parser = app.parser.lock().unwrap();

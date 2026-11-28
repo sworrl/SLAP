@@ -9,7 +9,7 @@ pub use playtest::{
 };
 pub use reader::{list_serial_ports, start_recording, start_serial_reader, stop_recording, stop_serial_reader};
 pub use replayer::{
-    find_action_frame_index, load_capture_frames, pause_replay, seek_replay, set_replay_speed,
-    start_replay, stop_replay,
+    find_action_frame_index, load_capture_frames, load_capture_frames_from_bytes, pause_replay,
+    seek_replay, set_replay_speed, start_replay, start_replay_from_bytes, stop_replay,
 };
 pub use simulator::{start_simulator, stop_simulator};

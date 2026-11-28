@@ -60,6 +60,14 @@ struct Cli {
     #[arg(long)]
     no_tray: bool,
 
+    /// Open Control Room URL in browser on startup
+    #[arg(long)]
+    open: bool,
+
+    /// Do not auto-open browser window on startup
+    #[arg(long)]
+    no_open: bool,
+
     /// Enable debug logging
     #[arg(short, long)]
     debug: bool,
@@ -68,7 +76,9 @@ struct Cli {
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
-    let mut cfg = Config::load(cli.config.as_deref());
+    let double_clicked = std::env::args_os().len() == 1 && slap::tray::launched_by_double_click();
+    let root_dir = slap::embedded::resolve_root_dir();
+    let mut cfg = Config::load_with_root(cli.config.as_deref(), &root_dir);
 
     if let Some(p) = cli.port { cfg.web.port = p; }
     if let Some(h) = cli.host { cfg.web.host = h; }
@@ -84,7 +94,6 @@ async fn main() {
         .with_env_filter(EnvFilter::new(filter))
         .init();
 
-    let root_dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let db = Database::open(None).expect("Failed to initialize SQLite database");
     let app = AppState::new(cfg.clone(), db, root_dir);
 
@@ -113,9 +122,10 @@ async fn main() {
     let addr = format!("{}:{}", cfg.web.host, cfg.web.port);
     tracing::info!("SLAP v{} listening on http://{}", env!("CARGO_PKG_VERSION"), addr);
 
+    let hide_console = cli.tray || double_clicked;
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     let (tray_handle, _keep_shutdown_tx) = if !cli.no_tray {
-        match slap::tray::start_tray(app.clone(), cfg.web.port, cli.tray, shutdown_tx) {
+        match slap::tray::start_tray(app.clone(), cfg.web.port, hide_console, shutdown_tx) {
             Ok(h) => (Some(h), None),
             Err(e) => {
                 tracing::warn!("System tray not started: {}", e);
@@ -130,6 +140,10 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .unwrap_or_else(|e| panic!("Failed to bind {}: {}", addr, e));
+
+    if (double_clicked || cli.open) && !cli.no_open {
+        slap::tray::open_browser_url(&format!("http://127.0.0.1:{}", cfg.web.port));
+    }
 
     axum::serve(listener, router)
         .with_graceful_shutdown(async move {

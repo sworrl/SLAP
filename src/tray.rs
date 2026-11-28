@@ -14,7 +14,7 @@ mod win {
 
     use serde_json::json;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-    use windows_sys::Win32::System::Console::GetConsoleWindow;
+    use windows_sys::Win32::System::Console::{GetConsoleProcessList, GetConsoleWindow};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Shell::{
         ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
@@ -49,6 +49,18 @@ mod win {
 
     fn to_wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn open_browser_url(url: &str) {
+        open_url(url);
+    }
+
+    pub fn launched_by_double_click() -> bool {
+        let mut pids = [0u32; 4];
+        unsafe {
+            let count = GetConsoleProcessList(pids.as_mut_ptr(), pids.len() as u32);
+            count <= 1
+        }
     }
 
     fn open_url(url: &str) {
@@ -337,6 +349,10 @@ mod win {
     impl TrayHandle {
         pub fn close(&self) {}
     }
+    pub fn open_browser_url(_url: &str) {}
+    pub fn launched_by_double_click() -> bool {
+        false
+    }
     pub fn start_tray(
         _app: Arc<AppState>,
         _port: u16,
@@ -347,4 +363,4 @@ mod win {
     }
 }
 
-pub use win::{start_tray, TrayHandle};
+pub use win::{launched_by_double_click, open_browser_url, start_tray, TrayHandle};

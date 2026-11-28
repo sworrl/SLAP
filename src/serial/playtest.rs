@@ -93,20 +93,32 @@ fn playtests_dir(root_dir: &Path) -> PathBuf {
 pub fn load_all_playtests(root_dir: &Path) -> Vec<PlaytestPack> {
     let dir = playtests_dir(root_dir);
     let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return out;
-    };
-    let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
-    paths.sort();
-    for p in paths {
-        if p.extension().and_then(|e| e.to_str()) == Some("json") {
-            if let Ok(raw) = std::fs::read_to_string(&p) {
-                if let Ok(pack) = serde_json::from_str::<PlaytestPack>(&raw) {
-                    out.push(pack);
+    let mut seen = std::collections::HashSet::new();
+
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for p in paths {
+            if p.extension().and_then(|e| e.to_str()) == Some("json") {
+                if let Ok(raw) = std::fs::read_to_string(&p) {
+                    if let Ok(pack) = serde_json::from_str::<PlaytestPack>(&raw) {
+                        if seen.insert(pack.id.clone()) {
+                            out.push(pack);
+                        }
+                    }
                 }
             }
         }
     }
+
+    for (_, raw) in crate::embedded::list_embedded_playtests() {
+        if let Ok(pack) = serde_json::from_str::<PlaytestPack>(&raw) {
+            if seen.insert(pack.id.clone()) {
+                out.push(pack);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
     out
 }
 
@@ -119,11 +131,14 @@ pub fn load_playtest_by_id(root_dir: &Path, id: &str) -> Result<PlaytestPack, St
         return Err("Invalid playtest id".to_string());
     }
     let path = playtests_dir(root_dir).join(format!("{}.json", safe_id));
-    if !path.is_file() {
-        return Err(format!("Playtest not found: {}", safe_id));
+    if path.is_file() {
+        let raw = std::fs::read_to_string(&path).map_err(|e| format!("Failed reading playtest: {}", e))?;
+        return serde_json::from_str::<PlaytestPack>(&raw).map_err(|e| format!("Invalid playtest JSON: {}", e));
     }
-    let raw = std::fs::read_to_string(&path).map_err(|e| format!("Failed reading playtest: {}", e))?;
-    serde_json::from_str::<PlaytestPack>(&raw).map_err(|e| format!("Invalid playtest JSON: {}", e))
+    if let Some(raw) = crate::embedded::get_embedded_playtest_str(&safe_id) {
+        return serde_json::from_str::<PlaytestPack>(&raw).map_err(|e| format!("Invalid embedded playtest JSON: {}", e));
+    }
+    Err(format!("Playtest not found: {}", safe_id))
 }
 
 pub fn build_mp70_c_packet(clock_sec: f64, period: &str) -> Vec<u8> {

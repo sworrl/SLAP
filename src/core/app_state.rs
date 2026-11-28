@@ -185,7 +185,7 @@ impl AppState {
     pub fn new(config: Config, db: Database, root_dir: PathBuf) -> Arc<Self> {
         let (ws_tx, _) = broadcast::channel(256);
         let proto = ProtocolMode::from_str_opt(&config.serial.protocol_mode).unwrap_or(ProtocolMode::Auto);
-        let roster = load_roster_from_disk(&root_dir.join("config").join("roster.json"));
+        let roster = load_roster_from_root(&root_dir);
         let caspar = CasparClient::new(
             config.caspar.host.clone(),
             config.caspar.port,
@@ -232,6 +232,23 @@ impl AppState {
             .find(|p| p.number == number)
             .map(|p| p.name.clone())
     }
+}
+
+pub fn load_roster_from_root(root_dir: &Path) -> RosterData {
+    let user_roster = crate::embedded::user_data_dir().join("roster.json");
+    if user_roster.is_file() {
+        if let Ok(raw) = std::fs::read_to_string(&user_roster) {
+            if let Ok(r) = serde_json::from_str::<RosterData>(&raw) {
+                return r;
+            }
+        }
+    }
+    if let Some(raw) = crate::embedded::read_config_str(root_dir, "roster.json") {
+        if let Ok(r) = serde_json::from_str::<RosterData>(&raw) {
+            return r;
+        }
+    }
+    RosterData::default()
 }
 
 pub fn load_roster_from_disk(path: &Path) -> RosterData {

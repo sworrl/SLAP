@@ -336,3 +336,46 @@ async fn test_playtest_pack_and_mp70_sync() {
     let vt: Value = serde_json::from_slice(&body_t).unwrap();
     assert!(vt["state"]["game"]["clock_tenths"].is_string());
 }
+
+#[tokio::test]
+async fn test_standalone_embedded_assets_without_repo_files() {
+    let empty_root = tempdir().unwrap();
+    let db = Database::open(Some(&empty_root.path().join("standalone.db"))).unwrap();
+    let app = AppState::new(Config::default(), db, empty_root.path().to_path_buf());
+    let router = build_router(app);
+
+    for uri in [
+        "/",
+        "/scorebug",
+        "/playtest",
+        "/css/aero-theme.css",
+        "/css/overlays.css",
+        "/js/slap-ws.js",
+        "/logos/home.svg",
+        "/api/playtests",
+        "/api/serial/replays",
+        "/api/docs",
+        "/docs/file/PROTOCOL_NOTES.md",
+    ] {
+        let res = router
+            .clone()
+            .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "embedded fallback failed for {}", uri);
+    }
+
+    // Also verify built-in embedded capture fixture can be started with zero repo files on disk
+    let rep_res = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/serial/replay/start")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"file":"mp70_57byte_live.log","paused":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rep_res.status(), StatusCode::OK);
+}

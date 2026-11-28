@@ -77,7 +77,7 @@ pub struct WebConfig {
 }
 
 fn default_web_host() -> String { "0.0.0.0".to_string() }
-fn default_web_port() -> u16 { 9876 }
+fn default_web_port() -> u16 { 8080 }
 
 impl Default for WebConfig {
     fn default() -> Self {
@@ -195,14 +195,22 @@ impl Default for Config {
 
 impl Config {
     pub fn load(path: Option<&Path>) -> Self {
+        Self::load_with_root(path, Path::new("."))
+    }
+
+    pub fn load_with_root(path: Option<&Path>, root_dir: &Path) -> Self {
         let mut cfg = Config::default();
-        let default_path = Path::new("config/default.json");
-        let target = path.unwrap_or(default_path);
-        if target.is_file() {
-            if let Ok(raw) = std::fs::read_to_string(target) {
-                if let Ok(parsed) = serde_json::from_str::<Config>(&raw) {
-                    cfg = parsed;
+        if let Some(p) = path {
+            if p.is_file() {
+                if let Ok(raw) = std::fs::read_to_string(p) {
+                    if let Ok(parsed) = serde_json::from_str::<Config>(&raw) {
+                        cfg = parsed;
+                    }
                 }
+            }
+        } else if let Some(raw) = crate::embedded::read_config_str(root_dir, "default.json") {
+            if let Ok(parsed) = serde_json::from_str::<Config>(&raw) {
+                cfg = parsed;
             }
         }
         if let Ok(v) = std::env::var("SLAP_SERIAL_PORT") {
