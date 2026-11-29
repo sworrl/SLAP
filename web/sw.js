@@ -1,4 +1,4 @@
-const CACHE_NAME = "slap-pwa-v3.2.0";
+const CACHE_NAME = "slap-pwa-v3.3.0";
 const PRECACHE = [
   "/remote",
   "/css/remote.css",

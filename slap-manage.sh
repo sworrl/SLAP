@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Idempotent zero-experience build, deploy, package, diagnostics, and uninstall script for SLAP v3.2 on Debian/Ubuntu.
-VERSION="3.2.0"
+# Idempotent zero-experience build, deploy, package, diagnostics, and uninstall script for SLAP v3.3 on Debian/Ubuntu.
+VERSION="3.3.0"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
@@ -45,7 +45,7 @@ for arg in "$@"; do
             ;;
         -h|--help)
             cat <<'EOF'
-SLAP v3.2 Debian / Ubuntu Management Script
+SLAP v3.3 Debian / Ubuntu Management Script
 
 Usage:
   ./slap-manage.sh [ACTION] [FLAGS]

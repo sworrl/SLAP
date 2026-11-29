@@ -28,7 +28,7 @@ use crate::core::app_state::{save_roster_to_disk, AppState};
 use crate::core::state::{RosterPlayer, WsEvent};
 use crate::embedded::{
     get_embedded_fixture_bytes, list_embedded_fixtures, list_embedded_logos, mime_for_path,
-    read_web_asset, user_data_dir, PROTOCOL_NOTES_MD,
+    read_config_str, read_web_asset, user_data_dir, PROTOCOL_NOTES_MD, SUPPORTED_SCOREBOARDS_MD,
 };
 use crate::parser::{PenaltySlot, ProtocolMode};
 use crate::serial::{
@@ -144,6 +144,7 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/api/system/submit-capture", post(api_submit_capture))
         .route("/api/system/captures/submissions", get(api_list_capture_submissions))
         .route("/api/system/serial/record/download", get(api_download_last_recording))
+        .route("/api/scoreboards", get(api_list_scoreboards))
         .route("/api/acl/status", get(api_acl_status))
         .route("/api/acl/pair", post(api_acl_pair))
         .route("/api/acl/request", post(api_acl_request))
@@ -283,6 +284,13 @@ async fn serve_doc_file(State(app): State<Arc<AppState>>, AxumPath(path): AxumPa
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
                 .body(Body::from(PROTOCOL_NOTES_MD.as_bytes()))
+                .unwrap();
+        }
+        if clean == "SUPPORTED_SCOREBOARDS.md" {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                .body(Body::from(SUPPORTED_SCOREBOARDS_MD.as_bytes()))
                 .unwrap();
         }
     }
@@ -1720,6 +1728,51 @@ async fn api_download_last_recording(State(app): State<Arc<AppState>>) -> Respon
             .body(Body::from(json!({"error": format!("Failed reading {}: {}", fname, e)}).to_string()))
             .unwrap(),
     }
+}
+
+async fn api_list_scoreboards(State(app): State<Arc<AppState>>) -> Response<Body> {
+    let Some(raw) = read_config_str(&app.root_dir, "scoreboard_catalog.json") else {
+        return Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"scoreboard_catalog.json not found"}"#))
+            .unwrap();
+    };
+    let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
+        return Response::builder()
+            .status(StatusCode::INTERNAL_SERVER_ERROR)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"Invalid scoreboard_catalog.json"}"#))
+            .unwrap();
+    };
+    let empty = Vec::new();
+    let systems = val.get("systems").and_then(|v| v.as_array()).unwrap_or(&empty);
+    let total = systems.len();
+    let verified = systems.iter().filter(|s| s["support_status"] == "verified").count();
+    let beta = systems.iter().filter(|s| s["support_status"] == "beta_decoder").count();
+    let ready = systems.iter().filter(|s| s["support_status"] == "protocol_ready").count();
+    let capture_needed = systems.iter().filter(|s| s["support_status"] == "capture_needed").count();
+    let bridge = systems.iter().filter(|s| s["support_status"] == "hardware_bridge_required").count();
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("status".to_string(), json!("ok"));
+        obj.insert(
+            "summary".to_string(),
+            json!({
+                "total": total,
+                "verified": verified,
+                "beta_decoder": beta,
+                "protocol_ready": ready,
+                "capture_needed": capture_needed,
+                "hardware_bridge_required": bridge,
+                "tracker_doc_url": "/docs/file/SUPPORTED_SCOREBOARDS.md"
+            }),
+        );
+    }
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(val.to_string()))
+        .unwrap()
 }
 
 // ============ Phone Remote Device ACL ============

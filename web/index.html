@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SLAP v3.2 Broadcast Control Room</title>
+    <title>SLAP v3.3 Broadcast Control Room</title>
     <link rel="icon" type="image/webp" href="/img/favicon.webp">
     <link rel="stylesheet" href="/css/aero-theme.css">
     <script>
@@ -43,7 +43,7 @@
         <div class="brand">
             <img src="/img/SLAP_icon.webp" alt="">
             <span class="brand-title">SLAP</span>
-            <span class="ver-badge">RUST v3.2</span>
+            <span class="ver-badge">RUST v3.3</span>
         </div>
 
         <div class="pills">
@@ -113,7 +113,7 @@
             <div class="card guide-card" id="welcomeGuideCard" style="margin-bottom:14px;">
                 <div class="guide-status-strip">
                     <div class="row" style="gap:10px;">
-                        <span class="pill ok"><span class="dot"></span><span>SLAP v3.2 IS RUNNING</span></span>
+                        <span class="pill ok"><span class="dot"></span><span>SLAP v3.3 IS RUNNING</span></span>
                         <span style="font-size:0.78rem;color:#e0f2fe;font-weight:700;">Local: <code id="guideLocalUrl">http://127.0.0.1:8080</code></span>
                         <span style="font-size:0.78rem;color:#7dd3fc;font-weight:700;">Phone LAN: <code id="guideLanUrl">detecting...</code></span>
                     </div>
@@ -338,9 +338,19 @@
 
                 <div class="card">
                     <div class="card-header">
-                        <div class="card-title">MP-70 Serial &amp; Protocol Mode</div>
-                        <button class="btn btn-sm" onclick="refreshPorts()">Refresh Ports</button>
+                        <div class="card-title">Scoreboard Controller &amp; Serial Mode</div>
+                        <div class="row">
+                            <a class="btn btn-sm" href="/docs/file/SUPPORTED_SCOREBOARDS.md" target="_blank">Support Tracker</a>
+                            <button class="btn btn-sm" onclick="refreshPorts()">Refresh Ports</button>
+                        </div>
                     </div>
+                    <div style="margin-bottom:8px;">
+                        <label class="lbl">Prepopulated Scoreboard Systems (&gt;= 70% Decode Catalog)</label>
+                        <select id="sBoardPreset" onchange="applyScoreboardPreset(this.value)">
+                            <option value="">Loading supported scoreboard database...</option>
+                        </select>
+                    </div>
+                    <div id="sBoardInfo" style="display:none;margin-bottom:10px;padding:9px 11px;border-radius:10px;background:rgba(4,14,28,0.72);border:1px solid rgba(125,211,252,0.3);font-size:0.76rem;color:#e0f2fe;line-height:1.4;"></div>
                     <div class="grid2">
                         <div><label class="lbl">Serial Port</label><select id="sPort"></select></div>
                         <div>
@@ -351,11 +361,13 @@
                     <div class="mt8">
                         <label class="lbl">Protocol Variant Selector</label>
                         <select id="sProto" onchange="setProtocolMode(this.value)">
-                            <option value="auto">Auto-Detect (Recommended - handles 55B &amp; 57B)</option>
-                            <option value="mp70_hockey_57">MP-70 57-Byte (Sept 2026 Live Unit)</option>
-                            <option value="mp70_hockey_55">MP-70 55-Byte (PDF Ver. 3.08d / Feb Unit)</option>
+                            <option value="auto">Auto-Detect (Recommended - MP-70 55B/57B, Stramatel, Daktronics)</option>
+                            <option value="mp70_hockey_57">MP-70 57-Byte (Ver. 3.08e+ Live)</option>
+                            <option value="mp70_hockey_55">MP-70 55-Byte (Ver. 3.08d PDF)</option>
                             <option value="mp70_legacy_80">MP-70 Extended (&gt;=80B Legacy)</option>
-                            <option value="ascii">ASCII Text Fallback</option>
+                            <option value="stramatel_hockey_54">Stramatel Master 54-Byte Hockey (Beta)</option>
+                            <option value="daktronics_rtd">Daktronics All Sport RTD ED-12483 (Beta)</option>
+                            <option value="ascii">ASCII Text Fallback (OES Std / VSBI / Custom)</option>
                         </select>
                     </div>
                     <div class="row mt12">
@@ -707,18 +719,31 @@
                     <span style="font-size:0.74rem;color:#bae6fd;">Tip: change baud rate in Live Ops if bytes look garbled.</span>
                 </div>
 
+                <div style="margin-bottom:10px;">
+                    <label class="lbl">Quick-Pick From Scoreboard Database (Auto-Fills Specs)</label>
+                    <select id="capPreset" onchange="applyScoreboardToCaptureForm(this.value)">
+                        <option value="">Select controller or enter custom below...</option>
+                    </select>
+                </div>
+
                 <div class="grid2">
                     <div>
                         <label class="lbl">Manufacturer</label>
                         <select id="capMfr">
                             <option value="Daktronics">Daktronics</option>
+                            <option value="Stramatel">Stramatel</option>
                             <option value="OES">OES</option>
                             <option value="Nevco">Nevco</option>
-                            <option value="Fair-Play (Other Variant)">Fair-Play (Other Variant)</option>
-                            <option value="White Way">White Way</option>
+                            <option value="Fair-Play">Fair-Play</option>
+                            <option value="Sportzcast">Sportzcast</option>
+                            <option value="Swiss Timing">Swiss Timing</option>
+                            <option value="Bodet">Bodet</option>
+                            <option value="Colorado Time Systems">Colorado Time Systems</option>
+                            <option value="All American">All American</option>
                             <option value="Electro-Mech">Electro-Mech</option>
-                            <option value="Varsity Scoreboards">Varsity Scoreboards</option>
                             <option value="Eversan">Eversan</option>
+                            <option value="White Way">White Way</option>
+                            <option value="Favero / Nautronic">Favero / Nautronic</option>
                             <option value="Custom / Other">Custom / Other</option>
                         </select>
                     </div>
@@ -1930,11 +1955,134 @@
             else if (h.kind === "buzzer") window.arenaSfx.playBuzzer(false);
         });
 
+        let scoreboardCatalog = [];
+        const STATUS_LABELS = {
+            verified: "Verified & Supported (CI Tested)",
+            beta_decoder: "Built-In Beta Decoders (Online Specs)",
+            protocol_ready: "Protocol Ready (Shared / Bridge)",
+            capture_needed: "Integratable >=70% (Capture Welcomed)",
+            hardware_bridge_required: "Hardware Bridge Required (Non-UART)"
+        };
+        const STATUS_SHORT = {
+            verified: "VERIFIED",
+            beta_decoder: "BETA DECODER",
+            protocol_ready: "READY",
+            capture_needed: "CAPTURE NEEDED",
+            hardware_bridge_required: "BRIDGE REQ"
+        };
+
+        async function loadScoreboardCatalog() {
+            const d = await fetch("/api/scoreboards").then(r => r.json()).catch(() => null);
+            scoreboardCatalog = d?.systems || [];
+            const liveSel = document.getElementById("sBoardPreset");
+            const capSel = document.getElementById("capPreset");
+            const groups = ["verified", "beta_decoder", "protocol_ready", "capture_needed", "hardware_bridge_required"];
+            if (liveSel) {
+                if (!scoreboardCatalog.length) {
+                    liveSel.innerHTML = `<option value="">Catalog unavailable</option>`;
+                } else {
+                    let html = `<option value="">-- Select Scoreboard Controller (${scoreboardCatalog.length} Systems) --</option>`;
+                    for (const grp of groups) {
+                        const items = scoreboardCatalog.filter(s => s.support_status === grp);
+                        if (!items.length) continue;
+                        html += `<optgroup label="${STATUS_LABELS[grp] || grp}">`;
+                        html += items.map(s => `<option value="${s.id}">${s.display_name} [${s.decode_accuracy_pct}% &middot; ${STATUS_SHORT[s.support_status] || s.support_status}]</option>`).join("");
+                        html += `</optgroup>`;
+                    }
+                    liveSel.innerHTML = html;
+                    if (scoreboardCatalog.some(s => s.id === "fairplay_mp70_57")) {
+                        liveSel.value = "fairplay_mp70_57";
+                        renderSelectedBoardInfo("fairplay_mp70_57", false);
+                    }
+                }
+            }
+            if (capSel) {
+                let cHtml = `<option value="">-- Quick-Pick Scoreboard From Catalog (${scoreboardCatalog.length}) --</option>`;
+                for (const s of scoreboardCatalog) {
+                    cHtml += `<option value="${s.id}">${s.manufacturer} - ${s.model} (${s.decode_accuracy_pct}% est.)</option>`;
+                }
+                capSel.innerHTML = cHtml;
+            }
+        }
+
+        function renderSelectedBoardInfo(id, announce = true) {
+            const box = document.getElementById("sBoardInfo");
+            if (!box) return;
+            const s = scoreboardCatalog.find(x => x.id === id);
+            if (!s) { box.style.display = "none"; return; }
+            const col = s.support_status === "verified" ? "#6ee7b7" : (s.support_status === "hardware_bridge_required" ? "#fda4af" : "#fde047");
+            const fields = Array.isArray(s.fields_decoded) ? s.fields_decoded.join(", ") : "";
+            const subBtn = s.support_status === "verified" ? "" : `<button class="btn btn-sm btn-aqua mt8" onclick="jumpToCaptureSubmitForBoard('${s.id}')">Capture &amp; Submit This Board</button>`;
+            box.style.display = "block";
+            box.innerHTML = `
+                <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:4px;">
+                    <strong style="color:${col};">${STATUS_SHORT[s.support_status] || s.support_status} (${s.decode_accuracy_pct}% decode accuracy)</strong>
+                    <span style="color:#7dd3fc;">${s.baud_rate || "--"} ${s.framing || ""} &middot; ${s.interface || ""}</span>
+                </div>
+                <div><strong>Wire:</strong> <code>${s.wire_signature || "--"}</code></div>
+                <div style="margin-top:3px;"><strong>Fields:</strong> ${fields}</div>
+                <div style="margin-top:3px;color:#bae6fd;">${s.adapter_notes || ""} ${s.notes || ""}</div>
+                ${subBtn}
+            `;
+            if (announce) toast(`Selected ${s.display_name}`);
+        }
+
+        async function applyScoreboardPreset(id) {
+            if (!id) { renderSelectedBoardInfo(""); return; }
+            const s = scoreboardCatalog.find(x => x.id === id);
+            if (!s) return;
+            renderSelectedBoardInfo(id, true);
+            const baudSel = document.getElementById("sBaud");
+            if (baudSel && s.baud_rate && [...baudSel.options].some(o => o.value === String(s.baud_rate))) {
+                baudSel.value = String(s.baud_rate);
+            }
+            if (s.protocol_mode) {
+                const protoSel = document.getElementById("sProto");
+                if (protoSel && [...protoSel.options].some(o => o.value === s.protocol_mode)) {
+                    protoSel.value = s.protocol_mode;
+                }
+                await setProtocolMode(s.protocol_mode);
+            }
+        }
+
+        function applyScoreboardToCaptureForm(id) {
+            const s = scoreboardCatalog.find(x => x.id === id);
+            if (!s) return;
+            const mfrSel = document.getElementById("capMfr");
+            if (mfrSel) {
+                const match = [...mfrSel.options].find(o => o.value.toLowerCase() === String(s.manufacturer).toLowerCase() || String(s.manufacturer).toLowerCase().includes(o.value.toLowerCase()));
+                if (match) mfrSel.value = match.value;
+                else mfrSel.value = "Custom / Other";
+            }
+            const mod = document.getElementById("capModel");
+            if (mod) mod.value = s.model || s.display_name || "";
+            const baudSel = document.getElementById("capBaud");
+            if (baudSel && s.baud_rate && [...baudSel.options].some(o => o.value === String(s.baud_rate))) baudSel.value = String(s.baud_rate);
+            const frmSel = document.getElementById("capFraming");
+            if (frmSel && s.framing && [...frmSel.options].some(o => o.value === s.framing)) frmSel.value = s.framing;
+            const connSel = document.getElementById("capConn");
+            if (connSel) {
+                const iface = String(s.interface || "").toLowerCase();
+                if (iface.includes("rs-485") || iface.includes("485")) connSel.value = "RS-485";
+                else if (iface.includes("ethernet")) connSel.value = "Ethernet UDP/TCP";
+                else if (iface.includes("loop")) connSel.value = "20mA Current Loop";
+                else connSel.value = "RS-232";
+            }
+        }
+
+        function jumpToCaptureSubmitForBoard(id) {
+            const capSel = document.getElementById("capPreset");
+            if (capSel) capSel.value = id;
+            applyScoreboardToCaptureForm(id);
+            jumpToCaptureSubmit();
+        }
+
         (function boot() {
             const params = new URLSearchParams(window.location.search);
             const hash = window.location.hash.replace("#", "");
             if (["live", "playtest", "overlays", "teams", "protocol", "outputs"].includes(hash)) switchTab(hash);
             refreshPorts();
+            loadScoreboardCatalog();
             loadReplays();
             loadOverlayUrls();
             loadLogos();

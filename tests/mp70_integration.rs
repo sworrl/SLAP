@@ -908,3 +908,75 @@ async fn test_scoreboard_capture_submission_and_wire_analysis() {
         serde_json::from_slice(&list_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert!(list_json["submissions"].as_array().unwrap().len() >= 2);
 }
+
+#[tokio::test]
+async fn test_scoreboard_catalog_and_beta_decoders() {
+    let dir = tempdir().unwrap();
+    let db = Database::open(Some(&dir.path().join("catalog.db"))).unwrap();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let app = AppState::new(Config::default(), db, root);
+    let router = build_router(app);
+
+    // 1. Scoreboard database endpoint & embedded compatibility tracker markdown
+    let cat_res = router
+        .clone()
+        .oneshot(Request::builder().uri("/api/scoreboards").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(cat_res.status(), StatusCode::OK);
+    let cat_json: Value =
+        serde_json::from_slice(&cat_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let systems = cat_json["systems"].as_array().unwrap();
+    assert!(systems.len() >= 18, "expected >= 18 cataloged systems");
+    assert_eq!(cat_json["min_accuracy_threshold"], 70);
+
+    let doc_res = router
+        .oneshot(
+            Request::builder()
+                .uri("/docs/file/SUPPORTED_SCOREBOARDS.md")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(doc_res.status(), StatusCode::OK);
+
+    // 2. Stramatel 54-byte hockey frame decoder (0xF8 ... 0x0D) in Auto + explicit modes
+    let mut strat = vec![b' '; 54];
+    strat[0] = 0xF8;
+    strat[1] = 0x30;
+    strat[2] = 0x30;
+    strat[3] = 0x30;
+    strat[4..8].copy_from_slice(b"1234"); // 12:34 clock
+    strat[9..11].copy_from_slice(b"04"); // Home score 4
+    strat[12..14].copy_from_slice(b"02"); // Away score 2
+    strat[14] = b'3'; // Period 3
+    strat[15] = b'1';
+    strat[16] = b'0';
+    strat[19] = b'0';
+    strat[53] = 0x0D;
+
+    let mut parser = MP70Parser::new(ProtocolMode::Auto);
+    let mut buf = strat.clone();
+    let pkts = parser.extract_packets(&mut buf);
+    assert_eq!(pkts.len(), 1);
+    let gd = parser.parse(&pkts[0]).expect("expected Stramatel 54B decode in auto mode");
+    assert_eq!(gd.home_score, 4);
+    assert_eq!(gd.away_score, 2);
+    assert_eq!(gd.period, "3");
+    assert_eq!(gd.clock, "12:34");
+    assert_eq!(gd.protocol_variant.as_deref(), Some("stramatel_hockey_54"));
+
+    // 3. Daktronics All Sport Enhanced RTD decoder (SOH ... STX payload ETX EOT)
+    let rtd_pkt = b"\x0100421\x0214:22  HOME 03  AWAY 01  P2  SOG 18-11\x03\x04";
+    let mut rtd_parser = MP70Parser::new(ProtocolMode::DaktronicsRtd);
+    let mut rbuf = rtd_pkt.to_vec();
+    let rpkts = rtd_parser.extract_packets(&mut rbuf);
+    assert_eq!(rpkts.len(), 1);
+    let rgd = rtd_parser.parse(&rpkts[0]).expect("expected Daktronics RTD decode");
+    assert_eq!(rgd.home_score, 3);
+    assert_eq!(rgd.away_score, 1);
+    assert_eq!(rgd.period, "2");
+    assert_eq!(rgd.clock, "14:22");
+    assert_eq!(rgd.protocol_variant.as_deref(), Some("daktronics_rtd"));
+}

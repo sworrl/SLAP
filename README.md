@@ -1,8 +1,8 @@
-# SLAP v3.2 (Scoreboard Live Automation Platform)
+# SLAP v3.3 (Scoreboard Live Automation Platform)
 
-![SLAP v3.2](docs/screenshots/social-preview.png)
+![SLAP v3.3](docs/screenshots/social-preview.png)
 
-It's been a while.. our skills have increased since the old Python/Flask build, so we went ahead and rewrote the whole thing in Rust. Claude was NOT used anywhere in version 3.0, 3.1, or 3.2.
+It's been a while.. our skills have increased since the old Python/Flask build, so we went ahead and rewrote the whole thing in Rust. Claude was NOT used anywhere in version 3.0, 3.1, 3.2, or 3.3.
 
 SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controller and drives HTML broadcast graphics over WebSockets, plus optional CasparCG AMCP output. Everything compiles into one self-contained executable (`slap.exe` on Windows, `slap` on Debian/Ubuntu Linux) with all web pages, overlays, team logos, historic game playtests, and sample captures baked right inside. You can run the single binary by itself out of `Downloads` or `/usr/bin/slap`, or clone the repo and run `SLAP-Setup.bat` / `./slap-manage.sh`.
 
@@ -11,8 +11,8 @@ SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controlle
 ### Option A: Single Standalone Binary or `.deb` Package
 
 1. Grab your platform file from [GitHub Releases](https://github.com/sworrl/SLAP/releases):
-   - **Windows**: `slap.exe` (single EXE) or `SLAP-v3.2.0-win64.zip`.
-   - **Debian / Ubuntu (`amd64`)**: `slap_3.2.0_amd64.deb` (`sudo apt install ./slap_3.2.0_amd64.deb`), standalone `slap-linux-amd64`, or `SLAP-v3.2.0-linux-amd64.tar.gz`.
+   - **Windows**: `slap.exe` (single EXE) or `SLAP-v3.3.0-win64.zip`.
+   - **Debian / Ubuntu (`amd64`)**: `slap_3.3.0_amd64.deb` (`sudo apt install ./slap_3.3.0_amd64.deb`), standalone `slap-linux-amd64`, or `SLAP-v3.3.0-linux-amd64.tar.gz`.
 2. **Windows double-click**: Hides the console window, puts the fiery-puck icon in your system tray, and opens `http://localhost:8080` in your browser automatically. Right-click the tray icon anytime to open overlays, toggle the scorebug, start the simulator, or quit.
 3. **Debian desktop or terminal**: Launches SLAP Scoreboard from the application launcher or `slap --no-caspar --open` (opens `http://127.0.0.1:8080` via `xdg-open`), and installs a user systemd unit (`systemctl --user enable --now slap.service`) for headless/bench setups.
 
@@ -28,7 +28,7 @@ Double-click `SLAP-Setup.bat` in the repo root, or run in PowerShell:
 .\slap-manage.ps1 -Action install           # Build from source + install + shortcuts + OBS scene
 .\slap-manage.ps1 -Action install -WithOBS  # Same, plus portable OBS Studio 33.0.3 (no admin prompt)
 .\slap-manage.ps1 -Action update            # Git pull, re-test, rebuild, redeploy cleanly
-.\slap-manage.ps1 -Action package           # Build dist\slap.exe, dist\SLAP-v3.2.0-win64.zip, SHA256SUMS.txt
+.\slap-manage.ps1 -Action package           # Build dist\slap.exe, dist\SLAP-v3.3.0-win64.zip, SHA256SUMS.txt
 .\slap-manage.ps1 -Action doctor            # Check Rust, installed exe hash, OBS scene, DB, and COM ports
 .\slap-manage.ps1 -Action uninstall         # Remove exe, shortcuts, PATH entry (keeps saved teams DB unless -PurgeData)
 ```
@@ -41,7 +41,7 @@ chmod +x slap-manage.sh
 ./slap-manage.sh install --with-obs  # Same, plus obs-studio via apt
 ./slap-manage.sh install --service   # Same, plus enables and starts user systemd unit slap.service
 ./slap-manage.sh update              # Git pull, re-test, rebuild, redeploy cleanly
-./slap-manage.sh package             # Build dist/slap-linux-amd64, .tar.gz, slap_3.2.0_amd64.deb, and SHA256SUMS-linux.txt
+./slap-manage.sh package             # Build dist/slap-linux-amd64, .tar.gz, slap_3.3.0_amd64.deb, and SHA256SUMS-linux.txt
 ./slap-manage.sh doctor              # Check OS, Rust, libudev, dialout group, systemd unit, OBS scene, DB, and /dev/ttyUSB*
 ./slap-manage.sh uninstall           # Remove binary, desktop entries, icon, systemd unit (keeps DB unless --purge-data)
 ```
@@ -54,7 +54,7 @@ Note on Debian RS-232 permissions: `./slap-manage.sh install` adds your user to 
 
 Double-clicking `slap.exe` (or using the Desktop / Start Menu shortcuts) opens SLAP in a dedicated local desktop app window (`msedge --app=...` or Chrome `--app=...`, falling back to your default browser) and puts a status balloon plus icon in the system tray. If SLAP is already running in the tray, launching it again pops the Control Room window back open instead of failing on port `8080`.
 
-The **Live Ops** tab opens with a **Guided Launchpad** card confirming `SLAP v3.2 IS RUNNING`, your local and phone LAN addresses, a 4-step game-day checklist, and one-click buttons to connect RS-232 serial, run the built-in simulator, launch the 1988 Red Wings video playtest, pair a phone remote, or copy the OBS Scorebug URL.
+The **Live Ops** tab opens with a **Guided Launchpad** card confirming `SLAP v3.3 IS RUNNING`, your local and phone LAN addresses, a 4-step game-day checklist, and one-click buttons to connect RS-232 serial, run the built-in simulator, launch the 1988 Red Wings video playtest, pair a phone remote, or copy the OBS Scorebug URL.
 
 Right below the checklist sits the **System Readiness & Auto-Installer** scanner (`GET /api/system/components`), which checks your USB-RS232 adapter (FTDI/CP210x/Prolific/CH340 chipset + Linux `dialout` permission), OBS Studio, the `SLAP_Broadcast.json` scene collection, Desktop/App shortcuts, Phone LAN / Private Firewall status, Local App Browser, SQLite DB, and optional CasparCG. Anything SLAP can install or configure itself (portable OBS Studio or `apt` OBS, the embedded OBS scene collection, desktop shortcuts, FTDI driver helper, `dialout` group fix, firewall rule) runs automatically in one click (`POST /api/system/install`).
 
@@ -345,6 +345,18 @@ Point transparent Browser Sources (`1920x1080`) at `http://localhost:8080` (or i
 | Ticker | `/overlay/ticker` | Bottom league/arena news crawl |
 | Video Playtest | `/playtest` | Full-window Archive.org composite overlay player |
 | Phone Remote | `/remote` (or `/m`) | Handheld mobile LAN remote switcher & score pad |
+
+## Supported & Integratable Scoreboards (`>= 70%` Decode Accuracy Tracker)
+
+SLAP includes an embedded controller database ([config/scoreboard_catalog.json](config/scoreboard_catalog.json), served at `GET /api/scoreboards`) that prepopulates the **Scoreboard Controller** dropdown in Live Ops and Protocol Lab. Full compatibility details, wiring specs, and status live in **[docs/SUPPORTED_SCOREBOARDS.md](docs/SUPPORTED_SCOREBOARDS.md)**.
+
+| Status | Controllers | Est. Accuracy | SLAP Integration |
+| --- | --- | --- | --- |
+| `VERIFIED` | **Fair-Play MP-70** (`57B` Ver. 3.08e+, `55B` Ver. 3.08d, Legacy `>=80B`) | `95% - 100%` | Native CI-verified decoders |
+| `BETA DECODER` | **Stramatel 54B Hockey** (`19200 8N1`), **Daktronics All Sport 5000 / CG / 3000 RTD** (`19200`/`9600 8N1`) | `85% - 90%` | Built-in Rust frame decoders (`stramatel_hockey_54`, `daktronics_rtd`) |
+| `PROTOCOL READY` | **Sportzcast ScoreLink/ScoreBOT**, **Fair-Play MP-80 / MP-75 / MP-73 / MP-50** | `92% - 95%` | Standard UART/MP-70 stream mode |
+| `CAPTURE NEEDED` | **OES ISC9000/855 (Std)**, **Swiss Timing OSM6**, **Bodet Scorepad**, **Colorado Sys 6**, **Nevco VSBI**, **All American**, **Electro-Mech**, **Eversan**, **White Way**, **Favero / Nautronic** | `70% - 82%` | Ready for 30-60s `.bin` capture mapping |
+| `BRIDGE REQUIRED` | **Nevco MPC-5/7 Direct BNC Coax** (~260 kHz PWM) | `85%` w/ bridge | Needs VSBI or MCU PWM->UART bridge (`xyk2/nevco-mpc5-signal-decoder`) |
 
 ## Request Support & Submit Other Scoreboard Captures
 

@@ -5,6 +5,7 @@ pub static WEB_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web");
 pub static CONFIG_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/config");
 pub static FIXTURES_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/tests/fixtures");
 pub static PROTOCOL_NOTES_MD: &str = include_str!("../docs/PROTOCOL_NOTES.md");
+pub static SUPPORTED_SCOREBOARDS_MD: &str = include_str!("../docs/SUPPORTED_SCOREBOARDS.md");
 
 pub fn user_data_dir() -> PathBuf {
     dirs::data_local_dir()

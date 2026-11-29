@@ -2,11 +2,13 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 
+pub const SOH: u8 = 0x01;
 pub const STX: u8 = 0x02;
 pub const ETX: u8 = 0x03;
+pub const EOT: u8 = 0x04;
 pub const CR: u8 = 0x0D;
 pub const LF: u8 = 0x0A;
-pub const SOH: u8 = 0x01;
+pub const STRAMATEL_START: u8 = 0xF8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,6 +17,8 @@ pub enum ProtocolMode {
     Mp70Hockey57,
     Mp70Hockey55,
     Mp70Legacy80,
+    StramatelHockey54,
+    DaktronicsRtd,
     Ascii,
 }
 
@@ -25,6 +29,8 @@ impl ProtocolMode {
             ProtocolMode::Mp70Hockey57 => "mp70_hockey_57",
             ProtocolMode::Mp70Hockey55 => "mp70_hockey_55",
             ProtocolMode::Mp70Legacy80 => "mp70_legacy_80",
+            ProtocolMode::StramatelHockey54 => "stramatel_hockey_54",
+            ProtocolMode::DaktronicsRtd => "daktronics_rtd",
             ProtocolMode::Ascii => "ascii",
         }
     }
@@ -35,6 +41,8 @@ impl ProtocolMode {
             ProtocolMode::Mp70Hockey57 => "MP-70 Hockey 57-byte (Ver. 3.08e+ Live)",
             ProtocolMode::Mp70Hockey55 => "MP-70 Hockey 55-byte (Ver. 3.08d PDF)",
             ProtocolMode::Mp70Legacy80 => "MP-70 Standard 80-byte (Legacy / Sim)",
+            ProtocolMode::StramatelHockey54 => "Stramatel Master 54-byte Hockey (Beta)",
+            ProtocolMode::DaktronicsRtd => "Daktronics All Sport RTD (Beta)",
             ProtocolMode::Ascii => "ASCII / VCG Text Fallback",
         }
     }
@@ -45,6 +53,8 @@ impl ProtocolMode {
             "mp70_hockey_57" => Some(ProtocolMode::Mp70Hockey57),
             "mp70_hockey_55" => Some(ProtocolMode::Mp70Hockey55),
             "mp70_legacy_80" => Some(ProtocolMode::Mp70Legacy80),
+            "stramatel_hockey_54" => Some(ProtocolMode::StramatelHockey54),
+            "daktronics_rtd" => Some(ProtocolMode::DaktronicsRtd),
             "ascii" => Some(ProtocolMode::Ascii),
             _ => None,
         }
@@ -56,6 +66,8 @@ impl ProtocolMode {
             ("mp70_hockey_57", ProtocolMode::Mp70Hockey57.label()),
             ("mp70_hockey_55", ProtocolMode::Mp70Hockey55.label()),
             ("mp70_legacy_80", ProtocolMode::Mp70Legacy80.label()),
+            ("stramatel_hockey_54", ProtocolMode::StramatelHockey54.label()),
+            ("daktronics_rtd", ProtocolMode::DaktronicsRtd.label()),
             ("ascii", ProtocolMode::Ascii.label()),
         ]
     }
@@ -328,6 +340,57 @@ impl MP70Parser {
     pub fn extract_packets(&self, buffer: &mut Vec<u8>) -> Vec<Vec<u8>> {
         let mut packets = Vec::new();
 
+        // Strategy 0a: Stramatel 54-byte frames (0xF8 ... 0x0D at index 53)
+        if buffer.contains(&STRAMATEL_START)
+            && (self.protocol_mode == ProtocolMode::StramatelHockey54
+                || (self.protocol_mode == ProtocolMode::Auto && !buffer.contains(&STX) && !buffer.contains(&SOH)))
+        {
+            while let Some(start) = buffer.iter().position(|&b| b == STRAMATEL_START) {
+                if start > 0 {
+                    buffer.drain(..start);
+                }
+                if buffer.len() < 54 {
+                    break;
+                }
+                if buffer[53] == CR {
+                    packets.push(buffer[..54].to_vec());
+                    buffer.drain(..54);
+                } else {
+                    buffer.drain(..1);
+                }
+            }
+            if !packets.is_empty() {
+                return packets;
+            }
+        }
+
+        // Strategy 0b: Daktronics Enhanced RTD frames (SOH ... STX ... EOT)
+        if buffer.contains(&SOH)
+            && (self.protocol_mode == ProtocolMode::DaktronicsRtd
+                || (self.protocol_mode == ProtocolMode::Auto && buffer.contains(&EOT)))
+        {
+            while let Some(start) = buffer.iter().position(|&b| b == SOH) {
+                if start > 0 {
+                    buffer.drain(..start);
+                }
+                let Some(rel_end) = buffer[1..].iter().position(|&b| b == EOT) else {
+                    break;
+                };
+                let end = 1 + rel_end;
+                if let Some(nested) = buffer[1..end].iter().position(|&b| b == SOH) {
+                    buffer.drain(..1 + nested);
+                    continue;
+                }
+                if end >= 5 {
+                    packets.push(buffer[..=end].to_vec());
+                }
+                buffer.drain(..=end);
+            }
+            if !packets.is_empty() {
+                return packets;
+            }
+        }
+
         // Strategy 1: STX/ETX framing with nested-STX resync
         if buffer.contains(&STX) {
             while let Some(start) = buffer.iter().position(|&b| b == STX) {
@@ -440,6 +503,20 @@ impl MP70Parser {
                 self.record_packet("?", false);
                 return None;
             }
+            ProtocolMode::StramatelHockey54 => {
+                if let Some(gd) = self.parse_stramatel_54(packet) {
+                    return Some(self.finalize_score(packet, gd, "STRAMATEL"));
+                }
+                self.record_packet("?", false);
+                return None;
+            }
+            ProtocolMode::DaktronicsRtd => {
+                if let Some(gd) = self.parse_daktronics_rtd(packet) {
+                    return Some(self.finalize_score(packet, gd, "RTD"));
+                }
+                self.record_packet("?", false);
+                return None;
+            }
             ProtocolMode::Ascii => {
                 if let Some(gd) = self.scan_ascii_scores(packet) {
                     return Some(self.finalize_score(packet, gd, "text_score"));
@@ -450,7 +527,17 @@ impl MP70Parser {
             ProtocolMode::Auto => {}
         }
 
-        // Auto-detect by exact STX/ETX wire length
+        // Auto-detect by exact wire framing
+        if packet.len() == 54 && packet[0] == STRAMATEL_START && packet[53] == CR {
+            if let Some(gd) = self.parse_stramatel_54(packet) {
+                return Some(self.finalize_score(packet, gd, "STRAMATEL"));
+            }
+        }
+        if packet.contains(&SOH) && packet.contains(&STX) && (packet.contains(&EOT) || *packet.last().unwrap() == EOT) {
+            if let Some(gd) = self.parse_daktronics_rtd(packet) {
+                return Some(self.finalize_score(packet, gd, "RTD"));
+            }
+        }
         if ptype == Some('H') && packet[0] == STX && *packet.last().unwrap() == ETX {
             if packet.len() == 57 {
                 if let Some(gd) = self.parse_hockey_proline(packet, 27, "mp70_hockey_57", "MP-70 Hockey 57-byte (3.08e+)") {
@@ -802,6 +889,214 @@ impl MP70Parser {
             }
         }
         None
+    }
+
+    fn parse_stramatel_54(&mut self, packet: &[u8]) -> Option<GameData> {
+        if packet.len() != 54 || packet[0] != STRAMATEL_START || packet[53] != CR {
+            return None;
+        }
+        let prev = (self.last_clock.clone(), self.last_period.clone());
+        let h_raw = std::str::from_utf8(&packet[9..11]).ok()?.trim();
+        let a_raw = std::str::from_utf8(&packet[12..14]).ok()?.trim();
+        if (!h_raw.is_empty() && !h_raw.chars().all(|c| c.is_ascii_digit()))
+            || (!a_raw.is_empty() && !a_raw.chars().all(|c| c.is_ascii_digit()))
+        {
+            return None;
+        }
+        let home_score: u32 = if h_raw.is_empty() { 0 } else { h_raw.parse().ok()? };
+        let away_score: u32 = if a_raw.is_empty() { 0 } else { a_raw.parse().ok()? };
+        if home_score > 99 || away_score > 99 {
+            return None;
+        }
+
+        if let Ok(clk_raw) = std::str::from_utf8(&packet[4..8]) {
+            let trimmed = clk_raw.trim();
+            if trimmed.len() == 4 && trimmed.chars().all(|c| c.is_ascii_digit()) {
+                let m: u32 = trimmed[0..2].parse().unwrap_or(0);
+                let s: u32 = trimmed[2..4].parse().unwrap_or(0);
+                if s < 60 {
+                    self.last_clock = format!("{}:{:02}", m, s);
+                    self.last_tenths = None;
+                }
+            } else if packet[7] == b' ' {
+                let d: String = packet[4..7]
+                    .iter()
+                    .filter(|b| b.is_ascii_digit())
+                    .map(|&b| b as char)
+                    .collect();
+                if d.len() == 3 {
+                    let s: u32 = d[0..2].parse().unwrap_or(0);
+                    self.last_clock = format!("0:{:02}", s);
+                    self.last_tenths = Some(format!("0:{:02}.{}", s, &d[2..3]));
+                }
+            }
+        }
+
+        if let Ok(per_raw) = std::str::from_utf8(&packet[14..15]) {
+            if let Some(p) = parse_period_str(per_raw.trim()) {
+                self.last_period = p;
+            }
+        }
+        self.clock_changed = prev != (self.last_clock.clone(), self.last_period.clone());
+
+        let mut extra = serde_json::Map::new();
+        extra.insert("horn_active".to_string(), serde_json::json!(packet[19] == b'1'));
+        extra.insert("home_penalties_mask".to_string(), serde_json::json!(packet[15] as char));
+        extra.insert("away_penalties_mask".to_string(), serde_json::json!(packet[16] as char));
+
+        Some(GameData {
+            home_score,
+            away_score,
+            period: self.last_period.clone(),
+            clock: self.last_clock.clone(),
+            home_penalties: Vec::new(),
+            away_penalties: Vec::new(),
+            home_penalty_details: Vec::new(),
+            away_penalty_details: Vec::new(),
+            parse_method: "Stramatel 54-byte Hockey (Beta)".to_string(),
+            protocol_variant: Some("stramatel_hockey_54".to_string()),
+            home_name: None,
+            away_name: None,
+            home_shots: None,
+            away_shots: None,
+            clock_tenths: self.last_tenths.clone(),
+            shot_clock: None,
+            home_extra: Some(serde_json::Value::Object(extra).to_string()),
+            away_extra: None,
+        })
+    }
+
+    fn parse_daktronics_rtd(&mut self, packet: &[u8]) -> Option<GameData> {
+        let stx_pos = packet.iter().position(|&b| b == STX)?;
+        let payload_end = packet[stx_pos + 1..]
+            .iter()
+            .position(|&b| b == ETX || b == EOT)
+            .map(|p| stx_pos + 1 + p)
+            .unwrap_or(packet.len());
+        if payload_end <= stx_pos + 1 {
+            return None;
+        }
+
+        let prev = (self.last_clock.clone(), self.last_period.clone());
+        let text = String::from_utf8_lossy(&packet[stx_pos + 1..payload_end]).to_string();
+        let tokens: Vec<String> = text
+            .split(|c: char| c.is_whitespace() || c == ',' || c == '|')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .collect();
+        if tokens.is_empty() {
+            return None;
+        }
+
+        let mut home_score: Option<u32> = None;
+        let mut away_score: Option<u32> = None;
+        let mut home_shots: Option<u32> = None;
+        let mut away_shots: Option<u32> = None;
+
+        for idx in 0..tokens.len() {
+            let tok = tokens[idx].trim();
+            let upper = tok.to_ascii_uppercase();
+
+            // Clock token: MM:SS or SS.t
+            if let Some((m_s, s_s)) = tok.split_once(':') {
+                if !m_s.is_empty()
+                    && s_s.len() == 2
+                    && m_s.chars().all(|c| c.is_ascii_digit())
+                    && s_s.chars().all(|c| c.is_ascii_digit())
+                {
+                    if let (Ok(m), Ok(s)) = (m_s.parse::<u32>(), s_s.parse::<u32>()) {
+                        if m < 100 && s < 60 {
+                            self.last_clock = format!("{}:{:02}", m, s);
+                            self.last_tenths = None;
+                        }
+                    }
+                }
+            } else if let Some((s_s, t_s)) = tok.split_once('.') {
+                if !s_s.is_empty()
+                    && t_s.len() == 1
+                    && s_s.chars().all(|c| c.is_ascii_digit())
+                    && t_s.chars().all(|c| c.is_ascii_digit())
+                {
+                    if let Ok(s) = s_s.parse::<u32>() {
+                        if s < 60 {
+                            self.last_clock = format!("0:{:02}", s);
+                            self.last_tenths = Some(format!("0:{:02}.{}", s, t_s));
+                        }
+                    }
+                }
+            }
+
+            if matches!(upper.as_str(), "HOME" | "H") {
+                if let Some(val) = tokens.get(idx + 1).and_then(|v| v.parse::<u32>().ok()) {
+                    if val <= 99 {
+                        home_score = Some(val);
+                    }
+                }
+            } else if matches!(upper.as_str(), "AWAY" | "GUEST" | "VIS" | "VISITOR" | "A" | "G") {
+                if let Some(val) = tokens.get(idx + 1).and_then(|v| v.parse::<u32>().ok()) {
+                    if val <= 99 {
+                        away_score = Some(val);
+                    }
+                }
+            } else if matches!(upper.as_str(), "PER" | "PERIOD") {
+                if let Some(pval) = tokens.get(idx + 1).and_then(|v| parse_period_str(v)) {
+                    self.last_period = pval;
+                }
+            } else if upper.starts_with('P') && upper.len() == 2 {
+                if let Some(pval) = parse_period_str(&upper[1..2]) {
+                    self.last_period = pval;
+                }
+            } else if upper == "OT" {
+                self.last_period = "OT".to_string();
+            } else if upper == "SOG" {
+                if let Some((a, b)) = tokens.get(idx + 1).and_then(|v| v.split_once('-')) {
+                    home_shots = a.parse::<u32>().ok();
+                    away_shots = b.parse::<u32>().ok();
+                }
+            }
+        }
+
+        // Unlabeled positional RTD numeric fallback when explicit labels are absent
+        if home_score.is_none() || away_score.is_none() {
+            let nums: Vec<u32> = tokens
+                .iter()
+                .filter(|t| t.len() <= 2 && t.chars().all(|c| c.is_ascii_digit()))
+                .filter_map(|t| t.parse::<u32>().ok())
+                .filter(|&v| v <= 99)
+                .collect();
+            if nums.len() >= 2 {
+                home_score = Some(nums[0]);
+                away_score = Some(nums[1]);
+                if nums.len() >= 3 && (1..=9).contains(&nums[2]) {
+                    self.last_period = nums[2].to_string();
+                }
+            }
+        }
+
+        let h = home_score?;
+        let a = away_score?;
+        self.clock_changed = prev != (self.last_clock.clone(), self.last_period.clone());
+
+        Some(GameData {
+            home_score: h,
+            away_score: a,
+            period: self.last_period.clone(),
+            clock: self.last_clock.clone(),
+            home_penalties: Vec::new(),
+            away_penalties: Vec::new(),
+            home_penalty_details: Vec::new(),
+            away_penalty_details: Vec::new(),
+            parse_method: "Daktronics All Sport RTD (Beta)".to_string(),
+            protocol_variant: Some("daktronics_rtd".to_string()),
+            home_name: None,
+            away_name: None,
+            home_shots,
+            away_shots,
+            clock_tenths: self.last_tenths.clone(),
+            shot_clock: self.last_shot_clock.clone(),
+            home_extra: None,
+            away_extra: None,
+        })
     }
 
     fn finalize_score(&mut self, packet: &[u8], gd: GameData, tag: &str) -> GameData {
