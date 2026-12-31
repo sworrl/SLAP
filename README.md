@@ -11,8 +11,8 @@ SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controlle
 ### Option A: Single Standalone Binary, Launcher, or `.deb` Package
 
 1. Grab your platform file from [GitHub Releases](https://github.com/sworrl/SLAP/releases):
-   - **Windows**: `slap-launcher.exe` (ArtCraft-inspired desktop launcher, tray icon, and self-updater), `slap.exe` (core server EXE), or `SLAP-v3.4.0-win64.zip` (both EXEs plus setup scripts).
-   - **Debian / Ubuntu (`amd64`)**: `slap_3.4.0_amd64.deb` (`sudo apt install ./slap_3.4.0_amd64.deb`), standalone `slap-linux-amd64`, or `SLAP-v3.4.0-linux-amd64.tar.gz`.
+   - **Windows**: `slap-launcher.exe` (ArtCraft-inspired desktop launcher, tray icon, and self-updater), `slap.exe` (core server EXE), or `SLAP-v3.4.1-win64.zip` (both EXEs plus setup scripts).
+   - **Debian / Ubuntu (`amd64`)**: `slap_3.4.1_amd64.deb` (`sudo apt install ./slap_3.4.1_amd64.deb`), standalone `slap-linux-amd64`, or `SLAP-v3.4.1-linux-amd64.tar.gz`.
 2. **Windows launcher or double-click**: Run `slap-launcher.exe` to open the desktop launcher, register the system tray icon, start `slap.exe` in the background, and check GitHub Releases for updates. Double-clicking `slap.exe` directly also hides the console window, adds the fiery-puck tray icon, and opens `http://localhost:8080`.
 3. **Debian desktop or terminal**: Launches SLAP Scoreboard from the application launcher or `slap --no-caspar --open` (opens `http://127.0.0.1:8080` via `xdg-open`), and installs a user systemd unit (`systemctl --user enable --now slap.service`) for headless/bench setups.
 
@@ -41,7 +41,7 @@ chmod +x slap-manage.sh
 ./slap-manage.sh install --with-obs  # Same, plus obs-studio via apt
 ./slap-manage.sh install --service   # Same, plus enables and starts user systemd unit slap.service
 ./slap-manage.sh update              # Git pull, re-test, rebuild, redeploy cleanly
-./slap-manage.sh package             # Build dist/slap-linux-amd64, .tar.gz, slap_3.4.0_amd64.deb, and SHA256SUMS-linux.txt
+./slap-manage.sh package             # Build dist/slap-linux-amd64, .tar.gz, slap_3.4.1_amd64.deb, and SHA256SUMS-linux.txt
 ./slap-manage.sh doctor              # Check OS, Rust, libudev, dialout group, systemd unit, OBS scene, DB, and /dev/ttyUSB*
 ./slap-manage.sh uninstall           # Remove binary, desktop entries, icon, systemd unit (keeps DB unless --purge-data)
 ```

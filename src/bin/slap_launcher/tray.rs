@@ -20,6 +20,7 @@ pub struct TrayRegistrationInfo {
     pub hwnd: usize,
     pub hicon: usize,
     pub nim_add_ok: bool,
+    #[allow(dead_code)]
     pub last_error: u32,
     pub shell_tray_found: bool,
 }

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Idempotent zero-experience build, deploy, package, diagnostics, and uninstall script for SLAP v3.4 on Debian/Ubuntu.
-VERSION="3.4.0"
+VERSION="3.4.1"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then

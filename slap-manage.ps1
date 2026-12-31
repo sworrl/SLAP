@@ -24,7 +24,7 @@ $InstalledLauncher = Join-Path $InstallDir "slap-launcher.exe"
 $DataDir = Join-Path $env:LOCALAPPDATA "slap"
 $ObsExe = Join-Path $env:LOCALAPPDATA "Programs\OBS-Studio\bin\64bit\obs64.exe"
 $ObsScenesDir = Join-Path $env:APPDATA "obs-studio\basic\scenes"
-$Version = "3.4.0"
+$Version = "3.4.1"
 
 function Refresh-SessionPath {
     $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
