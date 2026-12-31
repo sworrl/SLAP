@@ -362,6 +362,8 @@ pub struct AppState {
     pub recorder: Mutex<RecorderState>,
     pub fps: Mutex<FpsTracker>,
     pub root_dir: PathBuf,
+    pub shutdown_tx: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    pub shutdown_token: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -396,7 +398,18 @@ impl AppState {
             recorder: Mutex::new(RecorderState::default()),
             fps: Mutex::new(FpsTracker::default()),
             root_dir,
+            shutdown_tx: Mutex::new(None),
+            shutdown_token: Mutex::new(std::env::var("SLAP_SHUTDOWN_TOKEN").ok().filter(|s| !s.is_empty())),
         })
+    }
+
+    pub fn request_shutdown(&self) -> bool {
+        if let Some(tx) = self.shutdown_tx.lock().unwrap().take() {
+            let _ = tx.send(());
+            true
+        } else {
+            false
+        }
     }
 
     pub fn emit(&self, event: impl Into<String>, data: impl Serialize) {

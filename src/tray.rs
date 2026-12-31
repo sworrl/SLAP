@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use tokio::sync::oneshot;
 
 use crate::core::AppState;
 
@@ -33,6 +32,7 @@ mod win {
     use crate::serial::{start_simulator, stop_simulator};
 
     const WM_TRAY_ICON: u32 = WM_USER + 1;
+    const CMD_OPEN_LAUNCHER: usize = 1000;
     const CMD_OPEN_UI: usize = 1001;
     const CMD_OPEN_SCOREBUG: usize = 1002;
     const CMD_OPEN_PROTOCOL: usize = 1003;
@@ -46,7 +46,6 @@ mod win {
     struct TrayContext {
         app: Arc<AppState>,
         port: u16,
-        shutdown_tx: Mutex<Option<oneshot::Sender<()>>>,
     }
 
     fn to_wide(s: &str) -> Vec<u16> {
@@ -175,6 +174,7 @@ mod win {
         let bug_on = ctx.app.system.read().unwrap().bug_visible;
         let sim_on = ctx.app.system.read().unwrap().simulator_running;
 
+        let open_launcher = to_wide("Open SLAP Launcher / Updates");
         let open_ui = to_wide("Open Control Room");
         let open_remote = to_wide("Open Phone Remote");
         let open_bug = to_wide("Open Scorebug Overlay");
@@ -185,6 +185,8 @@ mod win {
         let report_issue = to_wide("Report an Issue");
         let quit_lbl = to_wide("Quit SLAP");
 
+        AppendMenuW(hmenu, MF_STRING, CMD_OPEN_LAUNCHER, open_launcher.as_ptr());
+        AppendMenuW(hmenu, MF_SEPARATOR, 0, null_mut());
         AppendMenuW(hmenu, MF_STRING, CMD_OPEN_UI, open_ui.as_ptr());
         AppendMenuW(hmenu, MF_STRING, CMD_OPEN_REMOTE, open_remote.as_ptr());
         AppendMenuW(hmenu, MF_STRING, CMD_OPEN_SCOREBUG, open_bug.as_ptr());
@@ -206,6 +208,18 @@ mod win {
 
     unsafe fn handle_command(hwnd: HWND, ctx: &TrayContext, cmd: usize) {
         match cmd {
+            CMD_OPEN_LAUNCHER => {
+                if let Ok(cur) = std::env::current_exe() {
+                    if let Some(dir) = cur.parent() {
+                        let launcher = dir.join("slap-launcher.exe");
+                        if launcher.is_file() {
+                            let _ = std::process::Command::new(&launcher).spawn();
+                            return;
+                        }
+                    }
+                }
+                open_url("https://github.com/sworrl/SLAP/releases");
+            }
             CMD_OPEN_UI => open_app_window(&format!("http://127.0.0.1:{}", ctx.port)),
             CMD_OPEN_REMOTE => open_app_window(&format!("http://127.0.0.1:{}/remote", ctx.port)),
             CMD_OPEN_SCOREBUG => open_url(&format!("http://127.0.0.1:{}/scorebug", ctx.port)),
@@ -247,9 +261,7 @@ mod win {
                 ctx.app.emit("horn", json!({ "kind": "goal", "team": "home" }));
             }
             CMD_QUIT => {
-                if let Some(tx) = ctx.shutdown_tx.lock().unwrap().take() {
-                    let _ = tx.send(());
-                }
+                ctx.app.request_shutdown();
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
             _ => {}
@@ -278,7 +290,6 @@ mod win {
         app: Arc<AppState>,
         port: u16,
         hide_console: bool,
-        shutdown_tx: oneshot::Sender<()>,
     ) -> Result<TrayHandle, String> {
         if hide_console {
             unsafe {
@@ -333,7 +344,6 @@ mod win {
                 let ctx = Box::new(TrayContext {
                     app,
                     port,
-                    shutdown_tx: Mutex::new(Some(shutdown_tx)),
                 });
                 let ctx_ptr = Box::into_raw(ctx);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx_ptr as isize);
@@ -455,7 +465,6 @@ mod win {
         _app: Arc<AppState>,
         _port: u16,
         _hide_console: bool,
-        _shutdown_tx: oneshot::Sender<()>,
     ) -> Result<TrayHandle, String> {
         Ok(TrayHandle)
     }

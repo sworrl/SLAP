@@ -206,16 +206,17 @@ async fn main() {
     tracing::info!("SLAP v{} listening on http://{}", env!("CARGO_PKG_VERSION"), addr);
 
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-    let (tray_handle, _keep_shutdown_tx) = if !cli.no_tray {
-        match slap::tray::start_tray(app.clone(), cfg.web.port, hide_console, shutdown_tx) {
-            Ok(h) => (Some(h), None),
+    *app.shutdown_tx.lock().unwrap() = Some(shutdown_tx);
+    let tray_handle = if !cli.no_tray {
+        match slap::tray::start_tray(app.clone(), cfg.web.port, hide_console) {
+            Ok(h) => Some(h),
             Err(e) => {
                 tracing::warn!("System tray not started: {}", e);
-                (None, None)
+                None
             }
         }
     } else {
-        (None, Some(shutdown_tx))
+        None
     };
 
     let router = build_router(app);

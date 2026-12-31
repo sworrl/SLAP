@@ -1,9 +1,22 @@
 [package]
 name = "slap"
-version = "3.3.0"
+version = "3.4.0"
 edition = "2021"
 description = "Scoreboard Live Automation Platform for Fair-Play MP-70 hockey controllers"
 license = "GPL-3.0"
+
+[[bin]]
+name = "slap"
+path = "src/main.rs"
+
+[[bin]]
+name = "slap-launcher"
+path = "src/bin/slap_launcher/main.rs"
+required-features = ["launcher"]
+
+[features]
+default = []
+launcher = ["dep:egui", "dep:eframe", "dep:image", "dep:ureq"]
 
 [dependencies]
 axum = { version = "0.8", features = ["ws", "multipart"] }
@@ -22,6 +35,12 @@ rand = "0.8"
 futures-util = "0.3"
 include_dir = "0.7"
 qrcode = { version = "0.14", default-features = false }
+sha2 = "0.10"
+hex = "0.4"
+egui = { version = "0.31", optional = true }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "webp"], optional = true }
+ureq = { version = "2", default-features = false, optional = true }
 
 [profile.release]
 opt-level = 3
@@ -41,6 +60,7 @@ windows-sys = { version = "0.52", features = [
     "Win32_Graphics_Gdi",
     "Win32_System_Console",
     "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

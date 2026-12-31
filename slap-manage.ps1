@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Idempotent zero-experience build, deploy, package, diagnostics, and uninstall script for SLAP v3.3.
+    Idempotent zero-experience build, deploy, package, diagnostics, and uninstall script for SLAP v3.4.
 .EXAMPLE
     .\slap-manage.ps1 -Action install
     .\slap-manage.ps1 -Action package
@@ -20,10 +20,11 @@ $ErrorActionPreference = 'Stop'
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\SLAP"
 $InstalledExe = Join-Path $InstallDir "slap.exe"
+$InstalledLauncher = Join-Path $InstallDir "slap-launcher.exe"
 $DataDir = Join-Path $env:LOCALAPPDATA "slap"
 $ObsExe = Join-Path $env:LOCALAPPDATA "Programs\OBS-Studio\bin\64bit\obs64.exe"
 $ObsScenesDir = Join-Path $env:APPDATA "obs-studio\basic\scenes"
-$Version = "3.3.0"
+$Version = "3.4.0"
 
 function Refresh-SessionPath {
     $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
@@ -89,11 +90,13 @@ function Ensure-Toolchain {
 }
 
 function Stop-RunningSlap {
-    $procs = Get-Process -Name "slap" -ErrorAction SilentlyContinue
-    if ($procs) {
-        Write-Host "Stopping running slap.exe instance(s)..."
-        $procs | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 400
+    foreach ($name in @("slap-launcher", "slap")) {
+        $procs = Get-Process -Name $name -ErrorAction SilentlyContinue
+        if ($procs) {
+            Write-Host "Stopping running $name.exe instance(s)..."
+            $procs | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 400
+        }
     }
 }
 
@@ -101,13 +104,14 @@ function Invoke-Build {
     Push-Location $RootDir
     try {
         Ensure-Toolchain
-        Write-Host "Running cargo test..."
-        & cargo test
+        Write-Host "Running cargo test --features launcher..."
+        & cargo test --features launcher
         if ($LASTEXITCODE -ne 0) { throw "cargo test failed" }
-        Write-Host "Building optimized release executable..."
-        & cargo build --release
-        if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed" }
+        Write-Host "Building optimized release executables (slap + slap-launcher)..."
+        & cargo build --release --features launcher --bins
+        if ($LASTEXITCODE -ne 0) { throw "cargo build --release --features launcher --bins failed" }
         Write-Host "Built: $(Join-Path $RootDir 'target\release\slap.exe')"
+        Write-Host "Built: $(Join-Path $RootDir 'target\release\slap-launcher.exe')"
     } finally {
         Pop-Location
     }
@@ -143,26 +147,33 @@ function Invoke-Deploy {
     Push-Location $RootDir
     try {
         $srcExe = Join-Path $RootDir "target\release\slap.exe"
+        $srcLauncher = Join-Path $RootDir "target\release\slap-launcher.exe"
         $altExe = Join-Path $RootDir "slap.exe"
+        $altLauncher = Join-Path $RootDir "slap-launcher.exe"
         $sourceBinary = $null
+        $sourceLauncher = $null
 
         if (Test-Path (Join-Path $RootDir "Cargo.toml")) {
-            $needsBuild = -not (Test-Path $srcExe)
+            $needsBuild = (-not (Test-Path $srcExe)) -or (-not (Test-Path $srcLauncher))
             if (-not $needsBuild) {
                 $exeTime = (Get-Item $srcExe).LastWriteTimeUtc
-                $newer = Get-ChildItem -Path (Join-Path $RootDir "src"), (Join-Path $RootDir "web"), (Join-Path $RootDir "config") -Recurse -File -ErrorAction SilentlyContinue |
-                    Where-Object { $_.LastWriteTimeUtc -gt $exeTime } | Select-Object -First 1
+                $launchTime = (Get-Item $srcLauncher).LastWriteTimeUtc
+                $oldest = if ($exeTime -lt $launchTime) { $exeTime } else { $launchTime }
+                $newer = Get-ChildItem -Path (Join-Path $RootDir "src"), (Join-Path $RootDir "web"), (Join-Path $RootDir "config"), (Join-Path $RootDir "assets") -Recurse -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.LastWriteTimeUtc -gt $oldest } | Select-Object -First 1
                 if ($newer) { $needsBuild = $true }
             }
             if ($needsBuild) {
                 Ensure-Toolchain
-                Write-Host "Building release executable from source..."
-                & cargo build --release
-                if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed" }
+                Write-Host "Building release executables (slap + slap-launcher) from source..."
+                & cargo build --release --features launcher --bins
+                if ($LASTEXITCODE -ne 0) { throw "cargo build --release --features launcher --bins failed" }
             }
             $sourceBinary = $srcExe
+            $sourceLauncher = $srcLauncher
         } elseif (Test-Path $altExe) {
             $sourceBinary = $altExe
+            if (Test-Path $altLauncher) { $sourceLauncher = $altLauncher }
         } else {
             throw "Neither source Cargo.toml nor slap.exe found in $RootDir"
         }
@@ -170,6 +181,9 @@ function Invoke-Deploy {
         Stop-RunningSlap
         New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
         Copy-Item -Force $sourceBinary $InstalledExe
+        if ($sourceLauncher -and (Test-Path $sourceLauncher)) {
+            Copy-Item -Force $sourceLauncher $InstalledLauncher
+        }
         Add-UserPathEntry $InstallDir
 
         $sceneSrc = Join-Path $RootDir "config\SLAP_OBS_SceneCollection.json"
@@ -187,7 +201,13 @@ function Invoke-Deploy {
             $startMenuDir = Join-Path ([Environment]::GetFolderPath("Programs")) "SLAP"
             New-Item -ItemType Directory -Force -Path $startMenuDir | Out-Null
             if (Test-Path $desktop) {
+                if (Test-Path $InstalledLauncher) {
+                    New-Shortcut (Join-Path $desktop "SLAP Launcher.lnk") $InstalledLauncher $InstallDir "" "SLAP Launcher, System Tray, and GitHub Updater"
+                }
                 New-Shortcut (Join-Path $desktop "SLAP Scoreboard.lnk") $InstalledExe $InstallDir "--no-caspar --tray --open" "SLAP Scoreboard Live Automation Platform"
+            }
+            if (Test-Path $InstalledLauncher) {
+                New-Shortcut (Join-Path $startMenuDir "SLAP Launcher.lnk") $InstalledLauncher $InstallDir "" "SLAP Launcher, System Tray, and GitHub Updater"
             }
             New-Shortcut (Join-Path $startMenuDir "SLAP Scoreboard.lnk") $InstalledExe $InstallDir "--no-caspar --tray --open" "SLAP Scoreboard Live Automation Platform"
             New-Shortcut (Join-Path $startMenuDir "SLAP Built-in Simulator.lnk") $InstalledExe $InstallDir "--no-caspar --simulate --tray --open" "Launch SLAP in Simulator Mode"
@@ -200,6 +220,9 @@ function Invoke-Deploy {
 
         Write-Host ""
         Write-Host "Deployed SLAP cleanly to: $InstalledExe"
+        if (Test-Path $InstalledLauncher) {
+            Write-Host "Deployed SLAP Launcher to: $InstalledLauncher"
+        }
     } finally {
         Pop-Location
     }
@@ -209,8 +232,8 @@ function Invoke-Package {
     Push-Location $RootDir
     try {
         Ensure-Toolchain
-        & cargo build --release
-        if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed" }
+        & cargo build --release --features launcher --bins
+        if ($LASTEXITCODE -ne 0) { throw "cargo build --release --features launcher --bins failed" }
 
         $distDir = Join-Path $RootDir "dist"
         $stageDir = Join-Path $distDir "stage_zip"
@@ -218,9 +241,13 @@ function Invoke-Package {
         New-Item -ItemType Directory -Force -Path $distDir, $stageDir | Out-Null
 
         $exeSrc = Join-Path $RootDir "target\release\slap.exe"
+        $launcherSrc = Join-Path $RootDir "target\release\slap-launcher.exe"
         $distExe = Join-Path $distDir "slap.exe"
+        $distLauncher = Join-Path $distDir "slap-launcher.exe"
         Copy-Item -Force $exeSrc $distExe
+        Copy-Item -Force $launcherSrc $distLauncher
         Copy-Item -Force $exeSrc (Join-Path $stageDir "slap.exe")
+        Copy-Item -Force $launcherSrc (Join-Path $stageDir "slap-launcher.exe")
         Copy-Item -Force (Join-Path $RootDir "config\SLAP_OBS_SceneCollection.json") (Join-Path $stageDir "SLAP_OBS_SceneCollection.json")
         Copy-Item -Force (Join-Path $RootDir "SLAP-Setup.bat") (Join-Path $stageDir "SLAP-Setup.bat")
         Copy-Item -Force (Join-Path $RootDir "slap-manage.ps1") (Join-Path $stageDir "slap-manage.ps1")
@@ -232,14 +259,58 @@ function Invoke-Package {
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stageDir
 
         $h1 = (Get-FileHash $distExe -Algorithm SHA256).Hash.ToLowerInvariant()
-        $h2 = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $h2 = (Get-FileHash $distLauncher -Algorithm SHA256).Hash.ToLowerInvariant()
+        $h3 = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $s1 = (Get-Item $distExe).Length
+        $s2 = (Get-Item $distLauncher).Length
+
         Set-Content -Path (Join-Path $distDir "SHA256SUMS.txt") -Value @(
             "$h1  slap.exe"
-            "$h2  SLAP-v$Version-win64.zip"
+            "$h2  slap-launcher.exe"
+            "$h3  SLAP-v$Version-win64.zip"
         )
+
+        $feed = [ordered]@{
+            version      = $Version
+            tag          = "v$Version"
+            channel      = "stable"
+            published_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            notes        = "SLAP v$Version release with native launcher, Windows tray daemon, and SHA-256 verified GitHub self-updater."
+            components   = @(
+                [ordered]@{
+                    id           = "slap-server"
+                    display_name = "SLAP Server"
+                    exe_name     = "slap.exe"
+                    version      = $Version
+                    tag          = "v$Version"
+                    url          = "slap.exe"
+                    sha256       = $h1
+                    thumbprint   = ""
+                    size         = $s1
+                    notes        = "Core SLAP scoreboard server, overlays, and RS-232 decoders."
+                },
+                [ordered]@{
+                    id           = "slap-launcher"
+                    display_name = "SLAP Launcher"
+                    exe_name     = "slap-launcher.exe"
+                    version      = $Version
+                    tag          = "v$Version"
+                    url          = "slap-launcher.exe"
+                    sha256       = $h2
+                    thumbprint   = ""
+                    size         = $s2
+                    notes        = "Native desktop launcher, tray icon daemon, and SHA-256 self-updater."
+                }
+            )
+        }
+        $feedJson = $feed | ConvertTo-Json -Depth 6
+        [System.IO.File]::WriteAllText((Join-Path $distDir "releases.json"), $feedJson, (New-Object System.Text.UTF8Encoding($false)))
+
         Write-Host "Packaged:"
-        Write-Host "  $distExe ($([math]::Round((Get-Item $distExe).Length / 1MB, 2)) MB)"
+        Write-Host "  $distExe ($([math]::Round($s1 / 1MB, 2)) MB)"
+        Write-Host "  $distLauncher ($([math]::Round($s2 / 1MB, 2)) MB)"
         Write-Host "  $zipPath ($([math]::Round((Get-Item $zipPath).Length / 1MB, 2)) MB)"
+        Write-Host "  $(Join-Path $distDir 'releases.json')"
     } finally {
         Pop-Location
     }
@@ -275,9 +346,16 @@ function Invoke-Doctor {
     } else {
         Write-Host "Installed:    Not installed to $InstallDir"
     }
-    $running = Get-Process -Name "slap" -ErrorAction SilentlyContinue
+    if (Test-Path $InstalledLauncher) {
+        $lvi = (Get-Item $InstalledLauncher).VersionInfo
+        $lhash = (Get-FileHash $InstalledLauncher -Algorithm SHA256).Hash.Substring(0, 12)
+        Write-Host "Launcher:     $InstalledLauncher (v$($lvi.ProductVersion), sha256:$lhash...)"
+    } else {
+        Write-Host "Launcher:     Not installed"
+    }
+    $running = Get-Process -Name "slap", "slap-launcher" -ErrorAction SilentlyContinue
     if ($running) {
-        Write-Host ("Running PIDs: " + (($running | ForEach-Object { $_.Id }) -join ', '))
+        Write-Host ("Running PIDs: " + (($running | ForEach-Object { "$($_.ProcessName):$($_.Id)" }) -join ', '))
     } else {
         Write-Host "Running PIDs: none"
     }
@@ -298,8 +376,9 @@ function Invoke-Uninstall {
     }
     Remove-UserPathEntry $InstallDir
 
-    $desktopLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "SLAP Scoreboard.lnk"
-    Remove-Item -Force -ErrorAction SilentlyContinue $desktopLnk
+    $desktop = [Environment]::GetFolderPath("Desktop")
+    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desktop "SLAP Scoreboard.lnk")
+    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $desktop "SLAP Launcher.lnk")
 
     $startMenuDir = Join-Path ([Environment]::GetFolderPath("Programs")) "SLAP"
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $startMenuDir

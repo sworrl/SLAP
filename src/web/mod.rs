@@ -145,6 +145,7 @@ pub fn build_router(app: Arc<AppState>) -> Router {
         .route("/api/system/captures/submissions", get(api_list_capture_submissions))
         .route("/api/system/serial/record/download", get(api_download_last_recording))
         .route("/api/scoreboards", get(api_list_scoreboards))
+        .route("/api/system/shutdown", post(api_system_shutdown))
         .route("/api/acl/status", get(api_acl_status))
         .route("/api/acl/pair", post(api_acl_pair))
         .route("/api/acl/request", post(api_acl_request))
@@ -1773,6 +1774,41 @@ async fn api_list_scoreboards(State(app): State<Arc<AppState>>) -> Response<Body
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(val.to_string()))
         .unwrap()
+}
+
+async fn api_system_shutdown(
+    Extension(PeerIp(peer_ip)): Extension<PeerIp>,
+    headers: HeaderMap,
+    State(app): State<Arc<AppState>>,
+) -> Response<Body> {
+    if !is_loopback_ip(peer_ip) {
+        return Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"Shutdown allowed from localhost only"}"#))
+            .unwrap();
+    }
+    let expected = app.shutdown_token.lock().unwrap().clone();
+    let Some(expected_tok) = expected else {
+        return Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"No SLAP_SHUTDOWN_TOKEN configured"}"#))
+            .unwrap();
+    };
+    let provided = headers
+        .get("x-slap-shutdown-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if provided != expected_tok {
+        return Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"Invalid shutdown token"}"#))
+            .unwrap();
+    }
+    let triggered = app.request_shutdown();
+    Json(json!({ "status": "ok", "shutting_down": triggered })).into_response()
 }
 
 // ============ Phone Remote Device ACL ============

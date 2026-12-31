@@ -1,36 +1,36 @@
-# SLAP v3.3 (Scoreboard Live Automation Platform)
+# SLAP v3.4 (Scoreboard Live Automation Platform)
 
-![SLAP v3.3](docs/screenshots/social-preview.png)
+![SLAP v3.4](docs/screenshots/social-preview.png)
 
-It's been a while.. our skills have increased since the old Python/Flask build, so we went ahead and rewrote the whole thing in Rust. Claude was NOT used anywhere in version 3.0, 3.1, 3.2, or 3.3.
+It's been a while.. our skills have increased since the old Python/Flask build, so we went ahead and rewrote the whole thing in Rust. Claude was NOT used anywhere in version 3.0, 3.1, 3.2, 3.3, or 3.4.
 
-SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controller and drives HTML broadcast graphics over WebSockets, plus optional CasparCG AMCP output. Everything compiles into one self-contained executable (`slap.exe` on Windows, `slap` on Debian/Ubuntu Linux) with all web pages, overlays, team logos, historic game playtests, and sample captures baked right inside. You can run the single binary by itself out of `Downloads` or `/usr/bin/slap`, or clone the repo and run `SLAP-Setup.bat` / `./slap-manage.sh`.
+SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controller and drives HTML broadcast graphics over WebSockets, plus optional CasparCG AMCP output. Everything compiles into one self-contained executable (`slap.exe` on Windows, `slap` on Debian/Ubuntu Linux) with all web pages, overlays, team logos, historic game playtests, and sample captures baked right inside. Windows builds also include `slap-launcher.exe`, a native desktop launcher, system tray daemon, and SHA-256 verified GitHub Releases self-updater.
 
 ## Install and Download
 
-### Option A: Single Standalone Binary or `.deb` Package
+### Option A: Single Standalone Binary, Launcher, or `.deb` Package
 
 1. Grab your platform file from [GitHub Releases](https://github.com/sworrl/SLAP/releases):
-   - **Windows**: `slap.exe` (single EXE) or `SLAP-v3.3.0-win64.zip`.
-   - **Debian / Ubuntu (`amd64`)**: `slap_3.3.0_amd64.deb` (`sudo apt install ./slap_3.3.0_amd64.deb`), standalone `slap-linux-amd64`, or `SLAP-v3.3.0-linux-amd64.tar.gz`.
-2. **Windows double-click**: Hides the console window, puts the fiery-puck icon in your system tray, and opens `http://localhost:8080` in your browser automatically. Right-click the tray icon anytime to open overlays, toggle the scorebug, start the simulator, or quit.
+   - **Windows**: `slap-launcher.exe` (ArtCraft-inspired desktop launcher, tray icon, and self-updater), `slap.exe` (core server EXE), or `SLAP-v3.4.0-win64.zip` (both EXEs plus setup scripts).
+   - **Debian / Ubuntu (`amd64`)**: `slap_3.4.0_amd64.deb` (`sudo apt install ./slap_3.4.0_amd64.deb`), standalone `slap-linux-amd64`, or `SLAP-v3.4.0-linux-amd64.tar.gz`.
+2. **Windows launcher or double-click**: Run `slap-launcher.exe` to open the desktop launcher, register the system tray icon, start `slap.exe` in the background, and check GitHub Releases for updates. Double-clicking `slap.exe` directly also hides the console window, adds the fiery-puck tray icon, and opens `http://localhost:8080`.
 3. **Debian desktop or terminal**: Launches SLAP Scoreboard from the application launcher or `slap --no-caspar --open` (opens `http://127.0.0.1:8080` via `xdg-open`), and installs a user systemd unit (`systemctl --user enable --now slap.service`) for headless/bench setups.
 
 ### Option B: Build, Deploy, Update, and Uninstall From Source (Zero Experience)
 
-Both platforms ship idempotent scripts that install build tools and Rust automatically if missing, run `cargo test`, build an optimized release binary, install OBS scenes (`SLAP_Broadcast.json`), set up app shortcuts/launchers, and stay safe to re-run anytime:
+Both platforms ship idempotent scripts that install build tools and Rust automatically if missing, run `cargo test`, build optimized release binaries, install OBS scenes (`SLAP_Broadcast.json`), set up app shortcuts/launchers, and stay safe to re-run anytime:
 
 #### Windows (`SLAP-Setup.bat` / `slap-manage.ps1`)
 
 Double-click `SLAP-Setup.bat` in the repo root, or run in PowerShell:
 
 ```powershell
-.\slap-manage.ps1 -Action install           # Build from source + install + shortcuts + OBS scene
+.\slap-manage.ps1 -Action install           # Build slap + slap-launcher + install + shortcuts + OBS scene
 .\slap-manage.ps1 -Action install -WithOBS  # Same, plus portable OBS Studio 33.0.3 (no admin prompt)
 .\slap-manage.ps1 -Action update            # Git pull, re-test, rebuild, redeploy cleanly
-.\slap-manage.ps1 -Action package           # Build dist\slap.exe, dist\SLAP-v3.3.0-win64.zip, SHA256SUMS.txt
-.\slap-manage.ps1 -Action doctor            # Check Rust, installed exe hash, OBS scene, DB, and COM ports
-.\slap-manage.ps1 -Action uninstall         # Remove exe, shortcuts, PATH entry (keeps saved teams DB unless -PurgeData)
+.\slap-manage.ps1 -Action package           # Build dist\slap.exe, slap-launcher.exe, zip, SHA256SUMS.txt, releases.json
+.\slap-manage.ps1 -Action doctor            # Check Rust, installed exe hashes, launcher, OBS scene, DB, and COM ports
+.\slap-manage.ps1 -Action uninstall         # Remove exes, shortcuts, PATH entry (keeps saved teams DB unless -PurgeData)
 ```
 
 #### Debian / Ubuntu Linux (`slap-manage.sh`)
@@ -41,12 +41,77 @@ chmod +x slap-manage.sh
 ./slap-manage.sh install --with-obs  # Same, plus obs-studio via apt
 ./slap-manage.sh install --service   # Same, plus enables and starts user systemd unit slap.service
 ./slap-manage.sh update              # Git pull, re-test, rebuild, redeploy cleanly
-./slap-manage.sh package             # Build dist/slap-linux-amd64, .tar.gz, slap_3.3.0_amd64.deb, and SHA256SUMS-linux.txt
+./slap-manage.sh package             # Build dist/slap-linux-amd64, .tar.gz, slap_3.4.0_amd64.deb, and SHA256SUMS-linux.txt
 ./slap-manage.sh doctor              # Check OS, Rust, libudev, dialout group, systemd unit, OBS scene, DB, and /dev/ttyUSB*
 ./slap-manage.sh uninstall           # Remove binary, desktop entries, icon, systemd unit (keeps DB unless --purge-data)
 ```
 
 Note on Debian RS-232 permissions: `./slap-manage.sh install` adds your user to the `dialout` group so `/dev/ttyUSB0` opens without `sudo` (log out and back in once if you just joined `dialout`). OBS Scene Collections install to `%APPDATA%\obs-studio\basic\scenes\SLAP_Broadcast.json` on Windows and `~/.config/obs-studio/basic/scenes/SLAP_Broadcast.json` on Debian.
+
+## ArtCraft-Inspired Launcher, System Tray, and GitHub Self-Updater
+
+![SLAP Native Launcher](docs/screenshots/launcher.png)
+
+On Windows, `slap-launcher.exe` (built with `--features launcher --bins` in Rust using `egui`/`eframe`) gives you one dark desktop shell (`#0d0e11` canvas, `#0b0c0f` header/footer, `#121318` cards) to start SLAP, watch server health, manage the tray icon, and install verified updates from GitHub Releases. Headless Linux builds omit the `launcher` feature so `slap` stays dependency-free without X11 or OpenGL.
+
+### Suite Cards and UI Controls
+
+- **SLAP Server (`slap.exe`)**: Shows installed and latest versions, live status (`RUNNING`, `STARTING`, `STOPPED`, `UNREACHABLE`), Start/Stop/Open controls, and an individual `UPDATE` button when a newer release exists.
+- **SLAP Control**: Opens the desktop Control Room (`http://127.0.0.1:8080`) or the Phone LAN Remote (`/remote`) in an app-mode window.
+- **SLAP Launcher (`slap-launcher.exe`)**: Displays the launcher version and lets you update the launcher binary itself in place using the staged helper swap.
+- **SLAP Simulator**: Starts `slap.exe --simulate` for bench testing, practice nights, or walkthroughs when no scoreboard console is attached.
+- **Header and Footer Controls**: `APPS` and `UPDATES` tabs, notification bell badge with pending update count, gear settings modal (install directory, feed URL, server port, auto-start server, auto-check updates, and opt-in Windows Startup), Grid/List toggle, sort and search filter, orange `UPDATE ALL (N)` action bar, and status footer (`TRAY: ACTIVE | GITHUB | RELEASES`).
+
+### Windows System Tray Daemon
+
+`slap-launcher.exe` registers a native Win32 `Shell_NotifyIconW` icon (`SLAPLauncherTrayWnd`) using a single-instance mutex (`Local\SLAPLauncherSingleton`) so launching a second copy does not duplicate tray icons. It listens for the `TaskbarCreated` message to re-register the icon automatically if `explorer.exe` restarts.
+
+Right-click menu items:
+- **Open SLAP Launcher**
+- **Open Control Room**
+- **Open Phone Remote (`/remote`)**
+- **Start / Stop SLAP Server**
+- **Check for Updates**
+- **Update All Now**
+- **Start with Windows** (toggles `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\SLAPLauncher`, opt-in and off by default)
+- **Exit**
+
+Both `slap-launcher.exe` and `slap.exe` store logs under `%LOCALAPPDATA%\slap\logs\`, and launcher state persists in `%LOCALAPPDATA%\slap\launcher\installed.json`.
+
+### How Verified Self-Updates Work
+
+1. **Feed lookup**: Checks `https://github.com/sworrl/SLAP/releases/latest/download/releases.json` first (or a custom URL/local file via `--feed`). If `releases.json` is unavailable, it automatically falls back to the GitHub Releases API (`https://api.github.com/repos/sworrl/SLAP/releases/latest`) and reads hashes from `SHA256SUMS.txt`.
+2. **Fail-closed SHA-256 verification**: Downloads staged binaries into `%LOCALAPPDATA%\slap\launcher\downloads\<version>\` and verifies exact SHA-256 (plus optional Authenticode certificate thumbprint if configured in the feed). Any mismatch aborts immediately before touching your installed EXE.
+3. **Graceful `slap.exe` replacement**: Calls `POST http://127.0.0.1:<port>/api/system/shutdown` authenticated with loopback-only IP plus the per-launch `SLAP_SHUTDOWN_TOKEN` header (`X-Slap-Shutdown-Token`), waits for exit (falling back to `taskkill /IM slap.exe /F` if needed), saves a `.exe.bak` backup, copies and re-hashes the new `slap.exe`, and restarts it if it was running.
+4. **Safe `slap-launcher.exe` self-swap**: Windows locks a running EXE against overwriting, so the launcher copies the verified new binary into `%LOCALAPPDATA%\slap\launcher\launcher-update-helper\slap-launcher.exe`, spawns it with `--apply-self-update --parent-pid <pid> --src <staged> --target <target> --sha256 <hash>`, and exits. The helper waits for the parent PID to close, backs up and replaces the target EXE, re-checks SHA-256, writes `self-update-done.txt`, and relaunches `--tray` if needed.
+
+### `slap-launcher.exe` CLI Flags
+
+| Flag | Purpose |
+| --- | --- |
+| `--version` | Prints `slap-launcher <version>` and exits |
+| `--tray` | Starts minimized in the Windows system tray |
+| `--verify-tray` | Registers the tray icon briefly, confirms `Shell_NotifyIconW` succeeded, prints `[PASS] Tray Icon Registered`, and exits |
+| `--check` | Queries the update feed and prints JSON (`installed_version`, `remote_version`, `update_available`, `components`) |
+| `--update-now` | Downloads, verifies SHA-256, installs all outdated components, and triggers self-swap if needed |
+| `--feed <URL\|PATH>` | Overrides `releases.json` source (GitHub URL or local file path) |
+| `--install-dir <DIR>` | Overrides target install directory (defaults to `%LOCALAPPDATA%\Programs\SLAP`) |
+| `--screenshot <PNG>` | Renders the launcher window headlessly to a PNG file and exits |
+| `--self-test-update <FEED>` | Tests feed parsing, download, SHA-256 verification, and staging against a local feed |
+| `--apply-self-update` | Internal helper mode used during in-place `slap-launcher.exe` replacement |
+
+## Practice and Game-Day Setup Checklist (Before Live Hardware Arrives)
+
+If your rink controller is still out for firmware upgrades (for example, older Fair-Play MP-70 units built on the `MC9S12DP256B` processor that require manufacturer BDM flashing before RS-232 serial output activates) or you are setting up a new Daktronics/Nevco feed for the first time, run through this checklist in order before game day:
+
+1. **Install or update**: Run `slap-launcher.exe`, open **UPDATES** (or click `Check`), and install the latest release. Confirm both `SLAP Server` and `SLAP Launcher` show matching versions.
+2. **Verify components**: Open **Live Ops -> System Readiness & Auto-Installer** and click **Re-Scan Hardware**. Confirm OBS Studio, `SLAP_Broadcast.json`, and local app access show green.
+3. **Run the simulator for practice**: Click **Start Simulator** in `slap-launcher.exe` (or run `slap.exe --no-caspar --simulate --open`) to test clock countdowns, tenths under `1:00`, shots on goal, penalties, and goal splashes without a live MP-70 box.
+4. **Test real game timing with Video Playtest**: Open the **Video Playtest** tab, load **1988 Red Wings vs Blues**, and jump to a goal chapter (`2090.0s`) to verify OBS captures audio/visual sync over real hockey footage.
+5. **Load your teams and rosters**: Under **Teams & Database**, enter both teams, jersey numbers, names, colors, and logos. Click **Set Home** and **Set Away**.
+6. **Pair the phone remote on Wi-Fi**: Click **Phone Remote** in the Control Room top bar, scan the QR code on your phone (same Wi-Fi LAN), verify the 6-digit PIN, and test `+1 HOME GOAL`, `+1 SOG`, possession chips, and `Bug: ON AIR`.
+7. **Wire OBS Studio**: In OBS, import `%APPDATA%\obs-studio\basic\scenes\SLAP_Broadcast.json` (or add a `1920x1080` Browser Source pointing to `http://127.0.0.1:8080/scorebug`).
+8. **Switch to live serial when the console returns**: Plug in the null-modem DB-9 adapter + USB-serial cable, pick the controller preset (`MP-70 Auto` by default, or `Daktronics All Sport RTD` / `Stramatel 54B` beta), select the `COM` / `/dev/ttyUSB*` port in **Protocol Lab**, and confirm packets increment under **Latest Raw Hex Packet**. Record 30 to 60 seconds with **Start Raw `.bin` Capture** if you want a permanent backup fixture of your rink's exact firmware output.
 
 ## Live Control Room and Guided Launchpad
 
@@ -54,7 +119,7 @@ Note on Debian RS-232 permissions: `./slap-manage.sh install` adds your user to 
 
 Double-clicking `slap.exe` (or using the Desktop / Start Menu shortcuts) opens SLAP in a dedicated local desktop app window (`msedge --app=...` or Chrome `--app=...`, falling back to your default browser) and puts a status balloon plus icon in the system tray. If SLAP is already running in the tray, launching it again pops the Control Room window back open instead of failing on port `8080`.
 
-The **Live Ops** tab opens with a **Guided Launchpad** card confirming `SLAP v3.3 IS RUNNING`, your local and phone LAN addresses, a 4-step game-day checklist, and one-click buttons to connect RS-232 serial, run the built-in simulator, launch the 1988 Red Wings video playtest, pair a phone remote, or copy the OBS Scorebug URL.
+The **Live Ops** tab opens with a **Guided Launchpad** card confirming `SLAP v3.4 IS RUNNING`, your local and phone LAN addresses, a 4-step game-day checklist, and one-click buttons to connect RS-232 serial, run the built-in simulator, launch the 1988 Red Wings video playtest, pair a phone remote, or copy the OBS Scorebug URL.
 
 Right below the checklist sits the **System Readiness & Auto-Installer** scanner (`GET /api/system/components`), which checks your USB-RS232 adapter (FTDI/CP210x/Prolific/CH340 chipset + Linux `dialout` permission), OBS Studio, the `SLAP_Broadcast.json` scene collection, Desktop/App shortcuts, Phone LAN / Private Firewall status, Local App Browser, SQLite DB, and optional CasparCG. Anything SLAP can install or configure itself (portable OBS Studio or `apt` OBS, the embedded OBS scene collection, desktop shortcuts, FTDI driver helper, `dialout` group fix, firewall rule) runs automatically in one click (`POST /api/system/install`).
 
