@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Idempotent zero-experience build, deploy, package, diagnostics, and uninstall script for SLAP v3.4 on Debian/Ubuntu.
-VERSION="3.4.1"
+VERSION="3.4.2"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
@@ -335,29 +335,53 @@ invoke_package() {
     cd "$ROOT_DIR"
     ensure_debian_deps
     ensure_toolchain
-    cargo build --release
+
+    local gui_pkgs=(libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libgtk-3-dev libgl1-mesa-dev libegl1-mesa-dev)
+    local missing_gui=()
+    for p in "${gui_pkgs[@]}"; do
+        if ! dpkg -s "$p" >/dev/null 2>&1; then
+            missing_gui+=("$p")
+        fi
+    done
+    if [[ "${#missing_gui[@]}" -gt 0 ]] && command -v apt-get >/dev/null 2>&1; then
+        echo "Installing Debian GUI build packages for slap-launcher: ${missing_gui[*]}..."
+        run_priv apt-get update -qq
+        run_priv DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing_gui[@]}"
+    fi
+
+    cargo build --release --bin slap
+    cargo build --release --features launcher --bin slap-launcher
 
     local arch
     arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
     local dist_dir="$ROOT_DIR/dist"
     local stage_tar="$dist_dir/stage_linux_tar"
     local stage_deb="$dist_dir/stage_linux_deb"
+    local stage_ldeb="$dist_dir/stage_linux_launcher_deb"
 
-    rm -rf "$stage_tar" "$stage_deb"
+    rm -rf "$stage_tar" "$stage_deb" "$stage_ldeb"
     mkdir -p "$dist_dir" "$stage_tar" \
         "$stage_deb/DEBIAN" \
         "$stage_deb/usr/bin" \
         "$stage_deb/usr/share/applications" \
         "$stage_deb/usr/share/icons/hicolor/256x256/apps" \
         "$stage_deb/usr/share/slap" \
-        "$stage_deb/usr/lib/systemd/user"
+        "$stage_deb/usr/lib/systemd/user" \
+        "$stage_ldeb/DEBIAN" \
+        "$stage_ldeb/usr/bin" \
+        "$stage_ldeb/usr/share/applications" \
+        "$stage_ldeb/usr/share/icons/hicolor/256x256/apps"
 
     local rel_bin="$ROOT_DIR/target/release/slap"
+    local rel_launcher="$ROOT_DIR/target/release/slap-launcher"
     local standalone_bin="$dist_dir/slap-linux-$arch"
+    local standalone_launcher="$dist_dir/slap-launcher-linux-$arch"
     install -m 0755 "$rel_bin" "$standalone_bin"
+    install -m 0755 "$rel_launcher" "$standalone_launcher"
 
-    # Portable .tar.gz bundle
+    # Portable .tar.gz bundle (both slap + slap-launcher)
     install -m 0755 "$rel_bin" "$stage_tar/slap"
+    install -m 0755 "$rel_launcher" "$stage_tar/slap-launcher"
     cp -f "$ROOT_DIR/config/SLAP_OBS_SceneCollection.json" "$stage_tar/SLAP_OBS_SceneCollection.json"
     install -m 0755 "$ROOT_DIR/slap-manage.sh" "$stage_tar/slap-manage.sh"
     cp -f "$ROOT_DIR/README.md" "$stage_tar/README.md"
@@ -365,12 +389,13 @@ invoke_package() {
     rm -f "$tar_path"
     tar -C "$stage_tar" -czf "$tar_path" .
 
-    # Standard Debian .deb package
+    # Core server Debian .deb package
     install -m 0755 "$rel_bin" "$stage_deb/usr/bin/slap"
     cp -f "$ROOT_DIR/config/SLAP_OBS_SceneCollection.json" "$stage_deb/usr/share/slap/SLAP_OBS_SceneCollection.json"
     local icon_src=""
     if icon_src="$(find_icon_source)"; then
         install -m 0644 "$icon_src" "$stage_deb/usr/share/icons/hicolor/256x256/apps/slap.png"
+        install -m 0644 "$icon_src" "$stage_ldeb/usr/share/icons/hicolor/256x256/apps/slap-launcher.png"
     fi
     cat > "$stage_deb/usr/share/applications/slap.desktop" <<'EOF'
 [Desktop Entry]
@@ -403,7 +428,7 @@ Version: ${VERSION}
 Section: video
 Priority: optional
 Architecture: ${arch}
-Maintainer: Justin Earl <sworrl@users.noreply.github.com>
+Maintainer: Justin Earl <139028643+sworrl@users.noreply.github.com>
 Depends: libc6, libudev1
 Homepage: https://github.com/sworrl/SLAP
 Description: Scoreboard Live Automation Platform for Fair-Play MP-70 controllers
@@ -414,15 +439,45 @@ EOF
     rm -f "$deb_path"
     dpkg-deb --build --root-owner-group "$stage_deb" "$deb_path" >/dev/null
 
-    rm -rf "$stage_tar" "$stage_deb"
+    # Launcher Debian .deb package (powered by Gantry)
+    install -m 0755 "$rel_launcher" "$stage_ldeb/usr/bin/slap-launcher"
+    cat > "$stage_ldeb/usr/share/applications/slap-launcher.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=SLAP Launcher
+Comment=SLAP Desktop Suite Launcher and Verified Updater (powered by Gantry)
+Exec=/usr/bin/slap-launcher
+Icon=slap-launcher
+Terminal=false
+Categories=AudioVideo;Video;Sports;
+StartupNotify=false
+EOF
+    cat > "$stage_ldeb/DEBIAN/control" <<EOF
+Package: slap-launcher
+Version: ${VERSION}
+Section: video
+Priority: optional
+Architecture: ${arch}
+Maintainer: Justin Earl <139028643+sworrl@users.noreply.github.com>
+Depends: libc6, libgl1, libxkbcommon0
+Homepage: https://github.com/sworrl/SLAP
+Description: SLAP desktop suite launcher and SHA-256 updater (powered by Gantry)
+ Native egui launcher for starting SLAP Server, opening Control Room / Phone
+ Remote, launching the simulator, and installing verified GitHub updates.
+EOF
+    local ldeb_path="$dist_dir/slap-launcher_${VERSION}_${arch}.deb"
+    rm -f "$ldeb_path"
+    dpkg-deb --build --root-owner-group "$stage_ldeb" "$ldeb_path" >/dev/null
+
+    rm -rf "$stage_tar" "$stage_deb" "$stage_ldeb"
 
     (
         cd "$dist_dir"
-        sha256sum "slap-linux-${arch}" "SLAP-v${VERSION}-linux-${arch}.tar.gz" "slap_${VERSION}_${arch}.deb" > SHA256SUMS-linux.txt
+        sha256sum "slap-linux-${arch}" "slap-launcher-linux-${arch}" "SLAP-v${VERSION}-linux-${arch}.tar.gz" "slap_${VERSION}_${arch}.deb" "slap-launcher_${VERSION}_${arch}.deb" > SHA256SUMS-linux.txt
     )
 
     echo "Packaged:"
-    ls -lh "$standalone_bin" "$tar_path" "$deb_path"
+    ls -lh "$standalone_bin" "$standalone_launcher" "$tar_path" "$deb_path" "$ldeb_path"
 }
 
 invoke_update() {

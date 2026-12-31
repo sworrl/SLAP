@@ -1,6 +1,6 @@
 [package]
 name = "slap"
-version = "3.4.1"
+version = "3.4.2"
 edition = "2021"
 description = "Scoreboard Live Automation Platform for Fair-Play MP-70 hockey controllers"
 license = "GPL-3.0"
@@ -35,7 +35,7 @@ rand = "0.8"
 futures-util = "0.3"
 include_dir = "0.7"
 qrcode = { version = "0.14", default-features = false }
-gantry = { git = "https://github.com/sworrl/Gantry.git", tag = "v0.2.0", optional = true }
+gantry = { git = "https://github.com/sworrl/Gantry.git", tag = "v0.3.0", optional = true }
 
 [profile.release]
 opt-level = 3

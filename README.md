@@ -8,11 +8,33 @@ SLAP pulls live RS-232 serial data out of a Fair-Play MP-70 scoreboard controlle
 
 ## Install and Download
 
+### One-Line Install and Launch (via Gantry)
+
+The launcher (`slap-launcher`) is powered by [Gantry](https://github.com/sworrl/Gantry) (`v0.3.0`) and runs on both Windows and Debian/Ubuntu with SHA-256 verification before install:
+
+**Windows (PowerShell)**:
+
+```powershell
+$env:GANTRY_REPO="sworrl/SLAP"; irm https://raw.githubusercontent.com/sworrl/Gantry/main/scripts/install.ps1 | iex
+```
+
+**Debian / Ubuntu Linux**:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sworrl/Gantry/main/scripts/install.sh | bash -s -- --repo sworrl/SLAP
+```
+
+To install the `.deb` packages (`slap` + `slap-launcher`) via `apt` on Debian/Ubuntu instead:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sworrl/Gantry/main/scripts/install.sh | bash -s -- --repo sworrl/SLAP --deb
+```
+
 ### Option A: Single Standalone Binary, Launcher, or `.deb` Package
 
 1. Grab your platform file from [GitHub Releases](https://github.com/sworrl/SLAP/releases):
-   - **Windows**: `slap-launcher.exe` (ArtCraft-inspired desktop launcher, tray icon, and self-updater), `slap.exe` (core server EXE), or `SLAP-v3.4.1-win64.zip` (both EXEs plus setup scripts).
-   - **Debian / Ubuntu (`amd64`)**: `slap_3.4.1_amd64.deb` (`sudo apt install ./slap_3.4.1_amd64.deb`), standalone `slap-linux-amd64`, or `SLAP-v3.4.1-linux-amd64.tar.gz`.
+   - **Windows**: `slap-launcher.exe` (Gantry-powered desktop launcher, tray icon, and self-updater), `slap.exe` (core server EXE), or `SLAP-v3.4.2-win64.zip` (both EXEs plus setup scripts).
+   - **Debian / Ubuntu (`amd64`)**: `slap_3.4.2_amd64.deb` + `slap-launcher_3.4.2_amd64.deb` (`sudo apt install ./slap_3.4.2_amd64.deb ./slap-launcher_3.4.2_amd64.deb`), standalone `slap-linux-amd64` / `slap-launcher-linux-amd64`, or `SLAP-v3.4.2-linux-amd64.tar.gz`.
 2. **Windows launcher or double-click**: Run `slap-launcher.exe` to open the desktop launcher, register the system tray icon, start `slap.exe` in the background, and check GitHub Releases for updates. Double-clicking `slap.exe` directly also hides the console window, adds the fiery-puck tray icon, and opens `http://localhost:8080`.
 3. **Debian desktop or terminal**: Launches SLAP Scoreboard from the application launcher or `slap --no-caspar --open` (opens `http://127.0.0.1:8080` via `xdg-open`), and installs a user systemd unit (`systemctl --user enable --now slap.service`) for headless/bench setups.
 
@@ -41,7 +63,7 @@ chmod +x slap-manage.sh
 ./slap-manage.sh install --with-obs  # Same, plus obs-studio via apt
 ./slap-manage.sh install --service   # Same, plus enables and starts user systemd unit slap.service
 ./slap-manage.sh update              # Git pull, re-test, rebuild, redeploy cleanly
-./slap-manage.sh package             # Build dist/slap-linux-amd64, .tar.gz, slap_3.4.1_amd64.deb, and SHA256SUMS-linux.txt
+./slap-manage.sh package             # Build dist/slap-linux-amd64, slap-launcher-linux-amd64, .tar.gz, both .deb packages, and SHA256SUMS-linux.txt
 ./slap-manage.sh doctor              # Check OS, Rust, libudev, dialout group, systemd unit, OBS scene, DB, and /dev/ttyUSB*
 ./slap-manage.sh uninstall           # Remove binary, desktop entries, icon, systemd unit (keeps DB unless --purge-data)
 ```

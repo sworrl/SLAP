@@ -2,8 +2,8 @@
 2 ICON "assets/slap.ico"
 
 1 VERSIONINFO
-FILEVERSION 3,4,1,0
-PRODUCTVERSION 3,4,1,0
+FILEVERSION 3,4,2,0
+PRODUCTVERSION 3,4,2,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -16,12 +16,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "SLAP Project (Justin Earl / sworrl)"
             VALUE "FileDescription", "SLAP Launcher - System Tray Companion & SHA-256 GitHub Updater"
-            VALUE "FileVersion", "3.4.1.0"
+            VALUE "FileVersion", "3.4.2.0"
             VALUE "InternalName", "slap-launcher"
             VALUE "LegalCopyright", "Copyright (c) 2024-2026 Justin Earl (sworrl). GNU GPL-3.0."
             VALUE "OriginalFilename", "slap-launcher.exe"
             VALUE "ProductName", "SLAP - Scoreboard Live Automation Platform"
-            VALUE "ProductVersion", "3.4.1"
+            VALUE "ProductVersion", "3.4.2"
             VALUE "Comments", "ArtCraft-inspired suite launcher, tray icon daemon, and verified GitHub Releases self-updater. https://github.com/sworrl/SLAP"
         END
     END
