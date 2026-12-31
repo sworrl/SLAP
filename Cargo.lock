@@ -1027,6 +1027,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "gantry"
+version = "0.2.0"
+source = "git+https://github.com/sworrl/Gantry.git?tag=v0.2.0#d3934958c69731e9dd70c9207f9862cf94a35db4"
+dependencies = [
+ "chrono",
+ "dirs",
+ "eframe",
+ "egui",
+ "hex",
+ "image",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2824,12 +2843,9 @@ dependencies = [
  "chrono",
  "clap",
  "dirs",
- "eframe",
- "egui",
  "futures-util",
- "hex",
+ "gantry",
  "http-body-util",
- "image",
  "include_dir",
  "qrcode",
  "rand 0.8.8",
@@ -2837,14 +2853,12 @@ dependencies = [
  "serde",
  "serde_json",
  "serialport",
- "sha2",
  "tempfile",
  "tokio",
  "tower",
  "tower-http",
  "tracing",
  "tracing-subscriber",
- "ureq",
  "windows-sys 0.52.0",
  "zip",
 ]
